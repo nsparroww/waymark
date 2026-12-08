@@ -58,11 +58,24 @@ export async function startPlaythrough(form: FormData) {
   redirect(`/play/${data.id}`);
 }
 
-type Draft = { id: string; game_id: string; title: string; body: string; images: Record<string, string>; pins?: Pin[] | null; status: string };
+type Draft = {
+  id: string;
+  game_id: string;
+  title: string;
+  body: string;
+  images: Record<string, string>;
+  pins?: Pin[] | null;
+  status: string;
+  author_id?: string;
+  check_count?: number;
+  section_count?: number;
+  session_log?: boolean;
+};
 
 async function myGuide(sb: SupabaseClient, userId: string, id: string): Promise<Draft | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const { data } = await sb.from('guides').select('id,game_id,title,body,images,pins,status,author_id').eq('id', id).maybeSingle();
+  // '*' so the page keeps working whether or not the newest columns exist yet
+  const { data } = await sb.from('guides').select('*').eq('id', id).maybeSingle();
   return data && data.author_id === userId ? (data as Draft) : null;
 }
 
@@ -76,9 +89,46 @@ async function saveBody(sb: SupabaseClient, g: Draft, body: string, images = g.i
   const pins = pruneStepPins(stepPins === undefined ? old : [...old.filter((p) => !isStepPin(p)), ...cleanStepPins(stepPins)], body);
   const doc: GuideDoc = { id: g.id, game_id: g.game_id, title: g.title, body, pins, images, map: null };
   const changed = JSON.stringify(pins) !== JSON.stringify(old);
-  const { error } = await sb.from('guides').update({ body, images, ...(changed ? { pins } : {}), ...guideStats(doc) }).eq('id', g.id);
+  const stats = guideStats(doc);
+  const { error } = await sb.from('guides').update({ body, images, ...(changed ? { pins } : {}), ...stats }).eq('id', g.id);
   g.pins = pins;
+  if (!error && g.session_log) {
+    const added = Object.keys(images).filter((k) => !(k in (g.images || {}))).length;
+    await logSession(sb, g, stats, added).catch(() => {});
+  }
   return error?.message;
+}
+
+const SESSION_GAP = 45 * 60_000;
+
+/** Adds this save to the author's current play session, or starts a new one after a 45-minute break. */
+async function logSession(sb: SupabaseClient, g: Draft, stats: { check_count: number; section_count: number }, images: number) {
+  const now = new Date();
+  const { data: cur } = await sb
+    .from('guide_sessions')
+    .select('id,images')
+    .eq('guide_id', g.id)
+    .gt('last_at', new Date(+now - SESSION_GAP).toISOString())
+    .order('last_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (cur) {
+    await sb
+      .from('guide_sessions')
+      .update({ last_at: now.toISOString(), checks_end: stats.check_count, sections_end: stats.section_count, images: cur.images + images })
+      .eq('id', cur.id);
+  } else {
+    await sb.from('guide_sessions').insert({
+      guide_id: g.id,
+      started_at: now.toISOString(),
+      last_at: now.toISOString(),
+      checks_start: g.check_count ?? stats.check_count,
+      checks_end: stats.check_count,
+      sections_start: g.section_count ?? stats.section_count,
+      sections_end: stats.section_count,
+      images,
+    });
+  }
 }
 
 const joinBody = (body: string, add: string) => {
@@ -414,4 +464,67 @@ export async function placeEntry(gameId: string, key: string, x: number | null, 
   const { data: e } = await sb.from('compendium_entries').select('*').eq('id', cur.id).single();
   revalidatePath(`/games/${gameId}/compendium`);
   return { entry: { id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: e.section_id, unverified: !!e.unverified, x: e.map_x, y: e.map_y } };
+}
+
+export type GuideOptions = { spoiler_free?: boolean; session_log?: boolean };
+
+/** Turns an author option on or off for one of your guides. */
+export async function setGuideOptions(id: string, opts: GuideOptions): Promise<{ error?: string }> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Guide not found.' };
+  const patch: GuideOptions = {};
+  if (typeof opts.spoiler_free === 'boolean') patch.spoiler_free = opts.spoiler_free;
+  if (typeof opts.session_log === 'boolean') patch.session_log = opts.session_log;
+  if (!Object.keys(patch).length) return {};
+  const { error } = await sb.from('guides').update(patch).eq('id', id);
+  if (error) return { error: /column/.test(error.message) ? 'This needs the latest database update (file 1400).' : error.message };
+  revalidatePath(`/guides/${id}`);
+  return {};
+}
+
+export type Session = { id: string; started_at: string; last_at: string; steps: number; missions: number; images: number; items: number };
+
+/** Your play sessions for a guide, newest first, with the compendium items you added during each. */
+export async function sessionLog(id: string): Promise<{ sessions?: Session[]; error?: string }> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Guide not found.' };
+  const { data, error } = await sb.from('guide_sessions').select('*').eq('guide_id', id).order('started_at', { ascending: false }).limit(500);
+  if (error) return { error: 'This needs the latest database update (file 1400).' };
+  const rows = data || [];
+  const items: { created_at: string }[] = [];
+  if (rows.length) {
+    // items are saved a moment before the step that links them, so look a little before each session
+    const from = new Date(+new Date(rows[rows.length - 1].started_at) - 120_000).toISOString();
+    const { data: ents } = await sb.from('compendium_entries').select('created_at').eq('game_id', g.game_id).eq('created_by', user.id).gte('created_at', from).limit(5000);
+    items.push(...(ents || []));
+  }
+  const sessions = rows.map((s) => {
+    const a = +new Date(s.started_at) - 120_000,
+      b = +new Date(s.last_at) + 1000;
+    return {
+      id: s.id,
+      started_at: s.started_at,
+      last_at: s.last_at,
+      steps: s.checks_end - s.checks_start,
+      missions: s.sections_end - s.sections_start,
+      images: s.images,
+      items: items.filter((e) => {
+        const t = +new Date(e.created_at);
+        return t >= a && t <= b;
+      }).length,
+    };
+  });
+  return { sessions };
+}
+
+/** Removes one session from your log (for example one you did not play). */
+export async function deleteSession(guideId: string, sessionId: string): Promise<{ error?: string }> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const { error } = await sb.from('guide_sessions').delete().eq('id', sessionId).eq('guide_id', guideId).eq('user_id', user.id);
+  return error ? { error: error.message } : {};
 }

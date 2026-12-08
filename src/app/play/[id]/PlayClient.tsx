@@ -24,6 +24,7 @@ import StepMap from '@/components/StepMap';
 import type { MapPin } from '@/components/MapView';
 import { isStepPin, newPinId, pinLabel, STEP_COLOR } from '@/lib/steppins';
 import ShotInbox, { loadShots, type Shot } from './ShotInbox';
+import GuideOptions from './GuideOptions';
 import { addCollectible, addImage, createEntry, appendLines, editBody, pasteNotes, placeEntry, publishDraft, unpublishGuide, deleteGuide, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
 
 type Mode = 'mission' | 'step' | 'collect' | 'warn' | 'tip' | 'note' | 'photo' | 'paste' | 'map';
@@ -52,7 +53,7 @@ export default function PlayClient({
   gameMap,
 }: {
   userId: string;
-  guide: { id: string; title: string; body: string; images: Record<string, string>; status: string; gameId: string; pins?: Pin[] };
+  guide: { id: string; title: string; body: string; images: Record<string, string>; status: string; gameId: string; pins?: Pin[]; spoilerFree?: boolean; sessionLog?: boolean };
   game: Pick<Game, 'id' | 'name' | 'art' | 'cover_url'>;
   sections: { id: string; name: string; totals?: Totals; mine?: boolean }[];
   entries: NewEntry[];
@@ -65,6 +66,8 @@ export default function PlayClient({
   const [images, setImages] = useState(guide.images);
   const [title, setTitle] = useState(guide.title);
   const [status, setStatus] = useState(guide.status);
+  const [opts, setOpts] = useState({ spoilerFree: !!guide.spoilerFree, log: !!guide.sessionLog });
+  const [showOpts, setShowOpts] = useState<'' | 'opts' | 'log'>('');
   const [sections, setSections] = useState(initialSections);
   const [entries, setEntries] = useState(initialEntries);
   const [gpins, setGpins] = useState<Pin[]>(guide.pins || []);
@@ -612,6 +615,14 @@ export default function PlayClient({
             <button type="button" className="btn" onClick={() => setChecking(true)}>
               ✓ Check my guide
             </button>
+            <button type="button" className="btn" onClick={() => setShowOpts('opts')}>
+              ⚙ Options
+            </button>
+            {opts.log ? (
+              <button type="button" className="btn" onClick={() => setShowOpts('log')}>
+                🕒 Session log
+              </button>
+            ) : null}
             <Link className="btn" href={`/guides/${guide.id}`} target="_blank">
               Preview
             </Link>
@@ -950,6 +961,9 @@ export default function PlayClient({
         <input ref={mapFileRef} type="file" accept="image/*" hidden onChange={(e) => onMapFile(e.target.files)} />
       </div>
       {showPin && gmap ? <StepMap title={`${game.name} map`} map={gmap} pins={mapPins} focus={showPin} onClose={() => setShowPin(null)} /> : null}
+      {showOpts ? (
+        <GuideOptions guideId={guide.id} spoilerFree={opts.spoilerFree} log={opts.log} showLog={showOpts === 'log'} onChange={setOpts} onClose={() => setShowOpts('')} toast={toast} />
+      ) : null}
       {checking ? (
         <GuideCheck
           body={body}

@@ -24,7 +24,7 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
   const { sb, user } = await currentUser();
   const { data: g } = await sb
     .from('guides')
-    .select('id,game_id,type,title,summary,body,pins,images,map,version,updated_at,like_count,status,author_id,author_name,author:profiles(username),game:games(id,name)')
+    .select('*,author:profiles(username),game:games(id,name)')
     .eq('id', id)
     .maybeSingle();
   if (!g) notFound();
@@ -37,6 +37,11 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
   const author = (g.author as unknown as { username: string } | null)?.username || g.author_name || 'deleted user';
   const game = g.game as unknown as { id: string; name: string };
   const parts = missions(g.body);
+  const links = parts.map((m) => (
+    <Link key={m.slug} href={`/guides/${g.id}/m/${m.slug}`}>
+      {m.title}
+    </Link>
+  ));
   const doc: GuideDoc = { id: g.id, game_id: g.game_id, title: g.title, body: g.body, pins: g.pins || [], images: g.images || {}, map: g.map };
   return (
     <>
@@ -68,17 +73,23 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
       userId={user?.id}
       published={g.status === 'published'}
       gameMap={toGameMap(gm)}
+      spoilerFree={!!g.spoiler_free}
       />
       {g.status === 'published' && parts.length > 1 ? (
         <nav className="wrap mlinksbox" aria-label="Each part on its own page">
-          <b>Each part on its own page</b>
-          <div className="mlinks">
-            {parts.map((m) => (
-              <Link key={m.slug} href={`/guides/${g.id}/m/${m.slug}`}>
-                {m.title}
-              </Link>
-            ))}
-          </div>
+          {g.spoiler_free ? (
+            <details>
+              <summary>
+                <b>Each part on its own page</b> <span className="mute small">(shows every mission name)</span>
+              </summary>
+              <div className="mlinks">{links}</div>
+            </details>
+          ) : (
+            <>
+              <b>Each part on its own page</b>
+              <div className="mlinks">{links}</div>
+            </>
+          )}
         </nav>
       ) : null}
     </>

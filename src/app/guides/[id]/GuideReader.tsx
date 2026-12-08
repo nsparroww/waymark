@@ -48,6 +48,7 @@ export default function GuideReader({
   userId,
   published = true,
   gameMap,
+  spoilerFree = false,
 }: {
   guide: GuideDoc;
   meta: Meta;
@@ -58,6 +59,8 @@ export default function GuideReader({
   userId?: string;
   published?: boolean;
   gameMap?: GameMap | null;
+  /** author option: hide missions the reader has not reached yet */
+  spoilerFree?: boolean;
 }) {
   const router = useRouter();
   const signedIn = initialProgress !== null;
@@ -176,6 +179,89 @@ export default function GuideReader({
   const [upTo, setUpTo] = useState(false);
   const nextId = r.checks.find((c) => !done.has(c) && (!filtOn || shown(c))) || r.checks.find((c) => !done.has(c));
   const doneCount = r.checks.filter((c) => done.has(c)).length;
+
+  // --- spoiler-free mode: missions after the one the reader is on stay hidden until they get there,
+  // tap one, or turn on "Show all spoilers"
+  const order = useMemo(() => r.toc.filter((t) => t.lv === 1).map((t) => t.id), [r.toc]);
+  const sfKey = 'wm:sfo:' + guide.id;
+  const [opened, setOpened] = useState<Set<string>>(() => new Set());
+  const hidden = useMemo(() => {
+    const h = new Set<string>();
+    if (!spoilerFree || spoil) return h;
+    const cur = order.findIndex((id) => (r.sec[id] || []).some((c) => !done.has(c)));
+    if (cur < 0) return h;
+    for (const id of order.slice(cur + 1)) if (!opened.has(id)) h.add(id);
+    return h;
+  }, [spoilerFree, spoil, order, r.sec, done, opened]);
+  // contents entries under a hidden mission are hidden too
+  const tocHidden = useMemo(() => {
+    const m = new Set<string>();
+    let top = '';
+    for (const t of r.toc) {
+      if (t.lv === 1) top = t.id;
+      if (hidden.has(top)) m.add(t.id);
+    }
+    return m;
+  }, [r.toc, hidden]);
+  const sfLabel = useCallback((id: string) => `Mission ${order.indexOf(id) + 1}`, [order]);
+  const reveal = useCallback(
+    (id: string) => {
+      setOpened((o) => {
+        const n = new Set(o).add(id);
+        ls.set(sfKey, [...n]);
+        return n;
+      });
+    },
+    [sfKey],
+  );
+  useEffect(() => {
+    if (!spoilerFree) return;
+    const o = new Set(ls.get<string[]>(sfKey, []));
+    // arriving from a link to one mission opens it
+    const hash = decodeURIComponent(location.hash.slice(1));
+    if (hash && order.includes(hash)) o.add(hash);
+    // Browser-only storage can only be read after hydration.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOpened(o);
+  }, [spoilerFree, sfKey, order]);
+  useEffect(() => {
+    const doc = docRef.current;
+    const root = doc?.firstElementChild as HTMLElement | null;
+    if (!doc || !root) return;
+    let hide = false;
+    for (const el of [...root.children] as HTMLElement[]) {
+      if (el.tagName === 'H2' && order.includes(el.id)) {
+        hide = hidden.has(el.id);
+        el.classList.toggle('sfhide', hide);
+        if (hide) {
+          el.dataset.sfn = sfLabel(el.id);
+          el.tabIndex = 0;
+          el.setAttribute('role', 'button');
+          el.setAttribute('aria-label', `${sfLabel(el.id)}, hidden to avoid spoilers. Show it`);
+        } else if (el.dataset.sfn) {
+          delete el.dataset.sfn;
+          el.removeAttribute('tabindex');
+          el.removeAttribute('role');
+          el.removeAttribute('aria-label');
+        }
+        continue;
+      }
+      el.classList.toggle('sfgone', hide);
+    }
+    doc.classList.add('sfready');
+    const open = (e: Event) => {
+      const h = (e.target as HTMLElement).closest<HTMLElement>('h2.sfhide');
+      if (!h || (e instanceof KeyboardEvent && e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      reveal(h.id);
+    };
+    doc.addEventListener('click', open);
+    doc.addEventListener('keydown', open);
+    return () => {
+      doc.removeEventListener('click', open);
+      doc.removeEventListener('keydown', open);
+    };
+  }, [hidden, order, r.html, sfLabel, reveal]);
   const pct = r.checks.length ? Math.round((doneCount / r.checks.length) * 100) : 0;
 
   // compendium: collected if ticked by hand, by a ticked step in another guide, or by a ticked step here
@@ -738,6 +824,8 @@ export default function GuideReader({
           {r.toc.map((t) => {
             const ids = t.lv === 1 ? r.sec[t.id] || [] : [];
             const d = ids.filter((c) => done.has(c)).length;
+            if (tocHidden.has(t.id) && t.lv !== 1) return null;
+            const hid = tocHidden.has(t.id);
             return (
               <button
                 key={t.id}
@@ -748,13 +836,13 @@ export default function GuideReader({
                   document.getElementById(t.id)?.scrollIntoView({ behavior: 'smooth' });
                 }}
               >
-                <span>{t.text}</span>
+                <span className={hid ? 'sftoc' : ''}>{hid ? `${sfLabel(t.id)} · hidden` : t.text}</span>
                 {ids.length ? <small className={d === ids.length ? 'done' : ''}>{`${d}/${ids.length}`}</small> : null}
               </button>
             );
           })}
         </nav>
-        <article className="doc" ref={docRef}>
+        <article className={`doc${spoilerFree ? ' sf' : ''}`} ref={docRef}>
           <div dangerouslySetInnerHTML={{ __html: r.html }} />
           <div className="endlike">
             <b>Was this guide helpful?</b>
@@ -951,7 +1039,7 @@ export default function GuideReader({
                         type="button"
                         onClick={() => {
                           if (!todo.length) return toast('Already all ticked');
-                          if (!confirm(`Tick ${todo.length} step${todo.length === 1 ? '' : 's'} up to the end of “${t.text}”?`)) return;
+                          if (!confirm(`Tick ${todo.length} step${todo.length === 1 ? '' : 's'} up to the end of “${hidden.has(t.id) ? `Part ${i + 1}` : t.text}”?`)) return;
                           persist(todo, true);
                           setUpTo(false);
                           toast(`${todo.length} steps ticked`);
@@ -959,7 +1047,7 @@ export default function GuideReader({
                         }}
                       >
                         <small>Part {i + 1}</small>
-                        <span>{t.text}</span>
+                        <span>{hidden.has(t.id) ? 'Name hidden (spoiler-free)' : t.text}</span>
                         <em>{todo.length ? `ticks ${todo.length} step${todo.length === 1 ? '' : 's'}` : '✓ done'}</em>
                       </button>
                     </li>

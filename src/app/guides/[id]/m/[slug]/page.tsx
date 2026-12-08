@@ -11,7 +11,7 @@ import { render } from '@/lib/format';
 const load = cache(async (id: string) => {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const sb = await supabaseServer();
-  const { data: g } = await sb.from('guides').select('id,game_id,title,body,pins,images,status,author:profiles(username),game:games(id,name)').eq('id', id).eq('status', 'published').maybeSingle();
+  const { data: g } = await sb.from('guides').select('*,author:profiles(username),game:games(id,name)').eq('id', id).eq('status', 'published').maybeSingle();
   return g ? { sb, g, list: missions(g.body), game: g.game as unknown as { id: string; name: string }, author: (g.author as unknown as { username: string } | null)?.username || null } : null;
 });
 
@@ -74,7 +74,7 @@ export default async function MissionPage(props: PageProps<'/guides/[id]/m/[slug
         )}
         {next ? (
           <Link className="btn pri" href={`/guides/${d.g.id}/m/${next.slug}`}>
-            {next.title} →
+            {d.g.spoiler_free ? 'Next part' : next.title} →
           </Link>
         ) : (
           <Link className="btn pri" href={`/guides/${d.g.id}`}>

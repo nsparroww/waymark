@@ -11,7 +11,7 @@ export default async function PlayPage(props: PageProps<'/play/[id]'>) {
   const { sb, user } = await currentUser();
   if (!user) redirect(`/login?next=${encodeURIComponent('/play/' + id)}`);
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const { data: g } = await sb.from('guides').select('id,game_id,type,title,body,images,pins,status,author_id').eq('id', id).maybeSingle();
+  const { data: g } = await sb.from('guides').select('*').eq('id', id).maybeSingle();
   if (!g || g.author_id !== user.id) notFound();
   const [{ data: game }, { data: secs }, { data: ents }, { data: gmap }] = await Promise.all([
     sb.from('games').select('id,name,art,cover_url').eq('id', g.game_id).single(),
@@ -22,7 +22,7 @@ export default async function PlayPage(props: PageProps<'/play/[id]'>) {
   return (
     <PlayClient
       userId={user.id}
-      guide={{ id: g.id, title: g.title, body: g.body, images: g.images || {}, status: g.status, gameId: g.game_id, pins: g.pins || [] }}
+      guide={{ id: g.id, title: g.title, body: g.body, images: g.images || {}, status: g.status, gameId: g.game_id, pins: g.pins || [], spoilerFree: !!g.spoiler_free, sessionLog: !!g.session_log }}
       game={game!}
       sections={(secs || []).map((s) => ({ id: s.id, name: s.name, totals: cleanTotals(s.totals), mine: s.created_by === user.id }))}
       entries={(ents || []).map((e) => ({ id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: e.section_id, unverified: !!e.unverified, x: e.map_x ?? null, y: e.map_y ?? null, ...entryFields(e) }))}
