@@ -5,6 +5,16 @@ import { missions } from '@/lib/missions';
 export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  // a build without database settings (or a database hiccup) still gets the fixed pages
+  try {
+    return await full();
+  } catch {
+    return [{ url: SITE + '/' }, { url: SITE + '/games' }, { url: SITE + '/requests' }];
+  }
+}
+
+async function full(): Promise<MetadataRoute.Sitemap> {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) throw new Error('no database settings');
   const db = anonDb();
   const [{ data: games }, { data: guides }, { data: entries }, { data: maps }] = await Promise.all([
     db.from('games').select('id,created_at').limit(5000),
