@@ -301,7 +301,9 @@ export default function PlayClient({
   async function onMapFile(files: FileList | null) {
     const f = files?.[0];
     if (mapFileRef.current) mapFileRef.current.value = '';
-    if (!f || !f.type.startsWith('image/')) return;
+    if (!f) return;
+    setSheetErr('');
+    if (f.type && !f.type.startsWith('image/')) return setSheetErr(`That file is not an image (${f.type}). Pick a JPG or PNG.`);
     try {
       const probe = await createImageBitmap(f);
       const big = Math.max(probe.width, probe.height) >= 4000;
@@ -316,13 +318,14 @@ export default function PlayClient({
         const { path, w, h } = await uploadImage(userId, f, 3200);
         res = await setGameMap(game.id, path, w, h);
       }
-      if (res.error) toast(res.error);
+      if (res.error) setSheetErr('The map was not saved: ' + res.error);
       else {
+        setSheetErr('');
         setGmap({ ...res.map!, heightPx: res.map!.heightPx, mine: true });
         toast(big ? 'High-detail map saved.' : 'Map saved. Tap a spot to place things on it.');
       }
     } catch (e) {
-      toast((e as Error).message);
+      setSheetErr('The map was not saved: ' + ((e as Error).message || String(e)));
     } finally {
       setTileProg(null);
     }
