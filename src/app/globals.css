@@ -900,3 +900,6 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 .nf h1{margin:0 0 8px}
 .nf p{color:var(--mute);margin:0 auto 22px;max-width:34ch}
 .nf-acts{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+
+/* mascot beside the home intro */
+.intro-mascot{float:right;width:clamp(86px,24vw,150px);height:auto;margin:0 0 8px 14px;shape-outside:circle();transform:rotate(6deg);filter:drop-shadow(0 8px 18px rgb(0 0 0/.25))}

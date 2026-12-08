@@ -45,6 +45,7 @@ export default async function Home(props: PageProps<'/'>) {
     <>
       <section className="wrap intro">
         <div>
+          <img className="intro-mascot" src="/brand/mascot.png" width={150} height={150} alt="" />
           <h1>Walkthroughs written by players</h1>
           <p>100% routes with maps and checklists, lore guides that separate canon from theory, and speedrun routes with a splits timer built in. Anyone can write one.</p>
         </div>

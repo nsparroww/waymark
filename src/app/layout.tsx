@@ -50,9 +50,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <header className="top">
           <div className="wrap">
             <Link className="logo" href="/">
-              <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-                <rect width="32" height="32" rx="8" fill="#ff5a1f" />
-                <path d="M9 9.5 15.5 16 9 22.5M16.5 9.5 23 16 16.5 22.5" fill="none" stroke="#fff" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
+              <svg width="38" height="38" viewBox="4 6 56 50" aria-hidden="true">
+                <path d="M26 14 6.5 9.5 16.5 23.5Z" fill="#ff5a1f"/>
+                <path d="M11 35C11 20.5 21.5 11 35 11C47.5 11 57 19.5 57 31C57 38.5 53.5 44.5 47 47.8L40.5 51C38.3 52.1 36.2 51.3 35.3 49.2L34 46H18.5C14.3 46 11 41.5 11 35Z" fill="#ff5a1f"/>
+                <path d="M34.5 23.5H50.5C53.2 23.5 54.6 25.7 54 28.3L52.8 33.8C52.3 36 50.8 37.5 48.5 37.5H36.5C34 37.5 32 35.5 32 33V26C32 24.6 33.1 23.5 34.5 23.5Z" fill="#0f1014"/>
+                <path d="M40 35.5 44.2 26H47.4L43.2 35.5ZM45.6 35.5 49.8 26H52.4L48.2 35.5Z" fill="#ffffff"/>
+                <g fill="#0f1014"><rect x="19.5" y="21.5" width="5" height="5" rx="1"/><rect x="14" y="27" width="5" height="5" rx="1"/><rect x="25" y="27" width="5" height="5" rx="1"/><rect x="19.5" y="32.5" width="5" height="5" rx="1"/></g>
               </svg>
               HundroRun
             </Link>
