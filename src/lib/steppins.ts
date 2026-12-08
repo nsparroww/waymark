@@ -37,7 +37,7 @@ export function newPinId(pins: Pin[]): string {
 export const pinLabel = (step: string) =>
   step
     .replace(/^\s*[-*] \[[ x]\]\s*(\?\s*)?/i, '')
-    .replace(/@(entry|pin)\([\w-]+\)/g, '')
+    .replace(/@(entry|pin|tag)\([^)]*\)/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 120) || 'Step';

@@ -724,3 +724,54 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 .stepmap{width:min(900px,100%);height:min(640px,100%);grid-template-rows:auto 1fr}
 .stepmap .lmap{height:100%;min-height:300px}
 .pinchip.steppin{font-size:12.5px}
+/* step tags */
+.steptag{display:inline-block;font:700 11.5px var(--f-body),sans-serif;border:1px solid var(--line);border-radius:999px;padding:0 7px;margin-left:4px;color:var(--mute);vertical-align:1px;white-space:nowrap}
+.tagfield{display:grid;gap:6px}
+.tagsugg{display:flex;flex-wrap:wrap;gap:6px}
+.tagsugg .chip{font-size:12.5px;padding:2px 9px;min-height:30px}
+/* route filters */
+.filters{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:10px}
+.filters .chip{min-height:36px}
+.doc .fhide{display:none!important}
+.doc .fsteps>p,.doc .fsteps>figure,.doc .fsteps>aside.tip,.doc .fsteps>ul:not(.checks),.doc .fsteps>ol{display:none}
+
+/* print / PDF: a clean checklist */
+@media print{
+  header.top,footer,.draftbar,.tools,.filters,.next,.toc,.mapside,.endlike,.stepact,.toast,.missalert,.editfab,.sheetbar,.rbar,.crumb,.prog .bar,.noprint,.stepmap{display:none!important}
+  body{background:#fff;color:#000}
+  .reader{display:block!important}
+  .doc{max-width:none!important;padding:0!important}
+  .ghead{padding:0 0 8px!important;border:0!important;background:none!important}
+  .ghead h1{font-size:22pt}
+  .doc .chk{break-inside:avoid;background:none!important;border:0!important;padding:2px 0!important;min-height:0!important}
+  .doc .chk input{appearance:none;-webkit-appearance:none;width:12pt;height:12pt;border:1.5pt solid #000;border-radius:2pt;flex:none}
+  .doc .chk input:checked{background:#000}
+  .doc h2,.doc h3{break-after:avoid}
+  .sp{background:none!important;color:inherit!important;filter:none!important}
+  .entchip,.pinchip,.steptag{border:1px solid #999!important;background:none!important;color:#000!important}
+  .chk.here{outline:0!important;box-shadow:none!important}
+  a{color:#000;text-decoration:none}
+}
+/* dim map */
+.mapdim{width:34px;height:34px;border:2px solid rgb(0 0 0/.2);border-radius:6px;background:#fff;color:#222;font-size:18px;line-height:1;cursor:pointer;background-clip:padding-box}
+.mapdim[aria-pressed=true]{background:#1d2a33;color:#ffd27a}
+.lmap.dim .leaflet-tile-pane,.lmap.dim .leaflet-overlay-pane img{filter:brightness(.5) saturate(.8) contrast(1.08)}
+.lmap.dim{box-shadow:inset 0 0 0 4000px rgb(0 0 0/.5)}
+/* checklists */
+.cklinks{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.ckgroup{display:grid;gap:4px;align-content:start}
+.cklink{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-left:4px solid var(--c);border-radius:10px;text-decoration:none;color:var(--ink);font-weight:700}
+.cklink.sub{margin-left:14px;font-weight:600;padding-block:7px}
+.cklink small{color:var(--mute);font-weight:700}
+.cktools{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.ck{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.ck li{display:grid;grid-template-columns:44px 46px 1fr auto;align-items:center;gap:4px;border-bottom:1px solid var(--line);min-height:52px;break-inside:avoid}
+.ck li.got .ck-name{color:var(--mute);text-decoration:line-through}
+.ck-t{display:grid;place-items:center;height:100%;cursor:pointer}
+.ck-t input{width:22px;height:22px;accent-color:var(--c)}
+.ck-n{font:800 13px var(--f-body),sans-serif;color:var(--mute)}
+.ck-b{display:grid;padding:6px 0}
+.ck-b small{color:var(--mute);font-size:13.5px}
+.ck-name{font-weight:700;color:var(--ink);text-decoration:none}
+.ck-map{padding:10px;text-decoration:none}
+@media print{.ck li{min-height:0;grid-template-columns:24pt 30pt 1fr}.ck-t input{appearance:none;-webkit-appearance:none;width:11pt;height:11pt;border:1.5pt solid #000}.ck-t input:checked{background:#000}.cklist .prog{display:none}}

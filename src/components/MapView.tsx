@@ -77,7 +77,7 @@ function matchEdge(node: HTMLElement, src: string) {
   im.src = src;
 }
 
-type State = { L?: LWithCluster; m?: Leaflet.Map; cluster?: Leaflet.LayerGroup; placed?: Leaflet.Marker; ro?: ResizeObserver; markers: Map<string, Leaflet.Marker> };
+type State = { L?: LWithCluster; m?: Leaflet.Map; cluster?: Leaflet.LayerGroup; placed?: Leaflet.Marker; ro?: ResizeObserver; undim?: () => void; markers: Map<string, Leaflet.Marker> };
 
 export default function MapView({ map, pins, onPlace, placed, isFound, toggleFound, focus, quiet, className = '' }: Props) {
   const el = useRef<HTMLDivElement>(null);
@@ -120,6 +120,31 @@ export default function MapView({ map, pins, onPlace, placed, isFound, toggleFou
       m.fitBounds(bounds);
       m.setMinZoom(m.getZoom() - 0.5);
       m.setMaxBounds(bounds.pad(0.15));
+      // dim map toggle (for playing at night); one setting for every map, kept in this browser
+      const Dim = L.Control.extend({
+        onAdd() {
+          const b = L.DomUtil.create('button', 'mapdim');
+          b.type = 'button';
+          b.textContent = '◐';
+          b.title = 'Dim the map (for playing at night)';
+          b.setAttribute('aria-label', 'Dim the map');
+          L.DomEvent.disableClickPropagation(b);
+          b.onclick = () => {
+            localStorage.setItem('wm:mapdim', localStorage.getItem('wm:mapdim') === '1' ? '0' : '1');
+            dispatchEvent(new Event('wm-mapdim'));
+          };
+          return b;
+        },
+      });
+      new Dim({ position: 'topright' }).addTo(m);
+      const dim = () => {
+        const on = localStorage.getItem('wm:mapdim') === '1';
+        el.current?.classList.toggle('dim', on);
+        el.current?.querySelector('.mapdim')?.setAttribute('aria-pressed', String(on));
+      };
+      dim();
+      addEventListener('wm-mapdim', dim);
+      s.undim = () => removeEventListener('wm-mapdim', dim);
       m.on('click', (e: Leaflet.LeafletMouseEvent) => {
         if (!cb.current.onPlace) return;
         const p = m.project(e.latlng, z);
@@ -149,6 +174,7 @@ export default function MapView({ map, pins, onPlace, placed, isFound, toggleFou
     return () => {
       dead = true;
       s.ro?.disconnect();
+      s.undim?.();
       s.m?.remove();
       s.m = s.cluster = s.placed = undefined;
       s.markers.clear();

@@ -186,7 +186,7 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
               ) : null}
             </p>
           ) : null}
-          {subs.length || col?.mine || col?.entries.some((e) => e.mine) ? (
+          {col ? (
             <div className="subbar">
               {subs.length ? (
                 <div className="chips subchips" role="group" aria-label="Sub-category">
@@ -202,8 +202,11 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
               ) : (
                 <span />
               )}
-              {col?.mine || col?.entries.some((e) => e.mine) ? (
+              {col ? (
                 <span className="subbar-a">
+                  <Link className="linkbtn" href={`/games/${game.id}/checklist?section=${col.id}${sub ? `&sub=${encodeURIComponent(sub)}` : ''}`}>
+                    ☑ Checklist
+                  </Link>
                   {col.entries.some((e) => e.mine) ? (
                     <button type="button" className="linkbtn" aria-pressed={picking} onClick={() => (picking ? stopPicking() : setPicking(true))}>
                       {picking ? 'Done selecting' : 'Select'}

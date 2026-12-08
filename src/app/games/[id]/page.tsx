@@ -169,9 +169,14 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
         <section className="wrap sec" style={{ paddingTop: 8 }}>
           <div className="sechead">
             <h2>Collectibles &amp; compendium</h2>
+<span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Link className="btn" href={`/games/${g.id}/checklist`}>
+                ☑ Checklists
+              </Link>
             <Link className="btn" href={`/games/${g.id}/compendium`}>
               Open compendium{user ? ` · ${comp.collected.length}/${total}` : ''}
             </Link>
+            </span>
           </div>
           <div className="cbars">
             {comp.sections.map((s) => {

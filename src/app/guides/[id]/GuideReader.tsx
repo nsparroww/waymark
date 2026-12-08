@@ -133,7 +133,35 @@ export default function GuideReader({
     [signedIn, localKey, guide.id, toast],
   );
 
-  const nextId = r.checks.find((c) => !done.has(c));
+  // route filters (28): collectibles only, hide done, edition tags; saved per guide in this browser
+  const [filt, setFilt] = useState<Filt>(NO_FILT);
+  const [showFilt, setShowFilt] = useState(false);
+  useEffect(() => {
+    const f = ls.get<Filt | null>('wm:filt:' + guide.id, null);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage, read after hydration
+    if (f) setFilt({ ...NO_FILT, ...f });
+  }, [guide.id]);
+  const setF = (f: Filt) => {
+    setFilt(f);
+    ls.set('wm:filt:' + guide.id, f);
+  };
+  const filtOn = filt.coll || filt.hideDone || Object.keys(filt.tags).length > 0;
+  const shown = useCallback(
+    (c: string) => {
+      if (filt.coll && !r.checkEntries[c]?.length) return false;
+      if (filt.hideDone && done.has(c)) return false;
+      const tg = r.checkTags[c] || [];
+      for (const [t, how] of Object.entries(filt.tags)) {
+        if (how === 'only' && !tg.includes(t)) return false;
+        if (how === 'hide' && tg.includes(t)) return false;
+      }
+      return true;
+    },
+    [filt, r.checkEntries, r.checkTags, done],
+  );
+  const shownCount = filtOn ? r.checks.filter(shown).length : r.checks.length;
+  const [upTo, setUpTo] = useState(false);
+  const nextId = r.checks.find((c) => !done.has(c) && (!filtOn || shown(c))) || r.checks.find((c) => !done.has(c));
   const doneCount = r.checks.filter((c) => done.has(c)).length;
   const pct = r.checks.length ? Math.round((doneCount / r.checks.length) * 100) : 0;
 
@@ -157,6 +185,30 @@ export default function GuideReader({
   useLayoutEffect(() => {
     pinFoundRef.current = pinFound;
   }, [pinFound]);
+
+  useEffect(() => {
+    const root = docRef.current?.firstElementChild as HTMLElement | null;
+    if (!root) return;
+    root.classList.toggle('fsteps', filt.coll || Object.values(filt.tags).includes('only'));
+    for (const inp of root.querySelectorAll<HTMLInputElement>('input[data-c]')) inp.closest('li')?.classList.toggle('fhide', filtOn && !shown(inp.dataset.c!));
+    for (const ul of root.querySelectorAll<HTMLElement>('ul.checks')) ul.classList.toggle('fhide', filtOn && !ul.querySelector('li:not(.fhide)'));
+    // headings with nothing left under them
+    const kids = [...root.children] as HTMLElement[];
+    kids.forEach((h, i) => {
+      const m = h.tagName.match(/^H([2-4])$/);
+      if (!m) return;
+      let any = false;
+      for (let j = i + 1; j < kids.length; j++) {
+        const n = kids[j].tagName.match(/^H([2-4])$/);
+        if (n && +n[1] <= +m[1]) break;
+        if (kids[j].matches('ul.checks:not(.fhide), aside.warn') || kids[j].querySelector('ul.checks li:not(.fhide)')) {
+          any = true;
+          break;
+        }
+      }
+      h.classList.toggle('fhide', filtOn && !any);
+    });
+  }, [filt, filtOn, shown, r.html]);
 
   const goNext = useCallback((smooth = true) => {
     const h = docRef.current?.querySelector('.chk.here');
@@ -554,6 +606,19 @@ export default function GuideReader({
                 📍 Map · {stepPins.length}
               </button>
             ) : null}
+            {r.checks.length ? (
+              <button type="button" className="btn sm" aria-pressed={showFilt || filtOn} aria-expanded={showFilt} onClick={() => setShowFilt(!showFilt)}>
+                ⚲ Filter{filtOn ? ` · ${shownCount}/${r.checks.length}` : ''}
+              </button>
+            ) : null}
+            {r.toc.filter((t) => t.lv === 1).length > 1 ? (
+              <button type="button" className="btn sm" onClick={() => setUpTo(true)} title="Tick every step up to a mission you have already finished">
+                ✓ I&apos;ve done up to…
+              </button>
+            ) : null}
+            <button type="button" className="btn sm hide-s" onClick={() => print()}>
+              ⎙ Print / PDF
+            </button>
             {r.missables.length ? (
               <button type="button" className="btn sm missbtn" onClick={() => setMissList(true)}>
                 ⚠ Missables · {r.missables.length}
@@ -615,6 +680,34 @@ export default function GuideReader({
               </Link>
             ) : null}
           </div>
+          {showFilt ? (
+            <div className="filters" role="group" aria-label="Filter the steps">
+              <button type="button" className="chip" aria-pressed={filt.coll} onClick={() => setF({ ...filt, coll: !filt.coll })}>
+                Collectibles only
+              </button>
+              <button type="button" className="chip" aria-pressed={filt.hideDone} onClick={() => setF({ ...filt, hideDone: !filt.hideDone })}>
+                Hide done steps
+              </button>
+              {r.tags.map((t) => {
+                const how = filt.tags[t];
+                const next: Record<string, 'only' | 'hide'> = { ...filt.tags };
+                if (!how) next[t] = 'only';
+                else if (how === 'only') next[t] = 'hide';
+                else delete next[t];
+                return (
+                  <button key={t} type="button" className="chip" aria-pressed={!!how} onClick={() => setF({ ...filt, tags: next })} title="Tap to switch: only these steps, hide these steps, all steps">
+                    {how === 'only' ? `${t} only` : how === 'hide' ? `Hide ${t}` : t}
+                  </button>
+                );
+              })}
+              {filtOn ? (
+                <button type="button" className="linkbtn" onClick={() => setF(NO_FILT)}>
+                  Show everything
+                </button>
+              ) : null}
+              <span className="mute small">{filtOn ? `${shownCount} of ${r.checks.length} steps shown` : r.tags.length ? 'Tags: tap once for only, twice to hide.' : ''}</span>
+            </div>
+          ) : null}
         </div>
       </section>
 
@@ -790,6 +883,51 @@ export default function GuideReader({
           onClose={() => setStepMap(null)}
         />
       ) : null}
+      {upTo ? (
+        <div className="edmodal" role="dialog" aria-modal="true" aria-label="Tick steps up to a mission" onClick={(e) => e.target === e.currentTarget && setUpTo(false)}>
+          <div className="edbox steppanel">
+            <div className="sheet-h">
+              <b>I&apos;ve finished up to…</b>
+              <button type="button" className="x" onClick={() => setUpTo(false)} aria-label="Close">
+                ×
+              </button>
+            </div>
+            <p className="mute small" style={{ margin: 0 }}>
+              Pick the last part you have finished. Every step up to the end of it gets ticked; steps after it stay as they are.
+            </p>
+            <ul className="misslist">
+              {r.toc
+                .filter((t) => t.lv === 1)
+                .map((t, i, secs) => {
+                  // every step in reading order up to the last one of this part (intro steps included)
+                  const last = Math.max(-1, ...secs.slice(0, i + 1).flatMap((x) => (r.sec[x.id] || []).map((c) => r.checks.indexOf(c))));
+                  const ids = r.checks.slice(0, last + 1);
+                  const todo = ids.filter((c) => !done.has(c));
+                  const own = r.sec[t.id] || [];
+                  return (
+                    <li key={t.id} className={own.length && own.every((c) => done.has(c)) ? 'ok' : ''}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!todo.length) return toast('Already all ticked');
+                          if (!confirm(`Tick ${todo.length} step${todo.length === 1 ? '' : 's'} up to the end of “${t.text}”?`)) return;
+                          persist(todo, true);
+                          setUpTo(false);
+                          toast(`${todo.length} steps ticked`);
+                          setTimeout(() => goNext(), 120);
+                        }}
+                      >
+                        <small>Part {i + 1}</small>
+                        <span>{t.text}</span>
+                        <em>{todo.length ? `ticks ${todo.length} step${todo.length === 1 ? '' : 's'}` : '✓ done'}</em>
+                      </button>
+                    </li>
+                  );
+                })}
+            </ul>
+          </div>
+        </div>
+      ) : null}
       {missList ? (
         <div className="edmodal" role="dialog" aria-modal="true" aria-label="Missables in this guide" onClick={(e) => e.target === e.currentTarget && setMissList(false)}>
           <div className="edbox steppanel">
@@ -852,3 +990,6 @@ export default function GuideReader({
     </>
   );
 }
+
+type Filt = { coll: boolean; hideDone: boolean; tags: Record<string, 'only' | 'hide'> };
+const NO_FILT: Filt = { coll: false, hideDone: false, tags: {} };

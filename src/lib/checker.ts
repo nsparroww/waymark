@@ -42,6 +42,7 @@ const lineText = (raw: string) =>
   raw
     .replace(/^\s*(#{1,3}\s+|[-*] \[[ x]\]\s*(\?\s*)?|>\s?)/i, '')
     .replace(/@entry\([\w-]+\)/g, ' ')
+    .replace(/@(pin|tag)\([^)]*\)/g, ' ')
     .replace(/!\[[^\]]*\]\(img:[\w-]+\)/g, ' ')
     .replace(/https?:\/\/\S+/g, ' ')
     .replace(/`[^`]*`/g, ' ');

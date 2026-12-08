@@ -47,6 +47,9 @@ export type Rendered = {
   pinChecks: Record<string, string[]>;
   entryChecks: Record<string, string[]>;
   checkEntries: Record<string, string[]>;
+  /** tags of each step, and every tag in the guide */
+  checkTags: Record<string, string[]>;
+  tags: string[];
   sec: Record<string, string[]>;
   splits: { title: string; rows: SplitRow[] }[];
   /** every Missable box, in order, with the mission (level-1 heading) it sits in */
@@ -55,7 +58,9 @@ export type Rendered = {
 
 type Ctx = Rendered & { g: GuideDoc; entries: Record<string, EntryInfo>; cur: string | null; ids: Record<string, 1> };
 
-const TAG_RE = /@(pin|entry)\([\w-]+\)/g;
+const TAG_RE = /@(pin|entry)\([\w-]+\)|@tag\([\w .+-]{1,30}\)/g;
+/** a step tag, such as @tag(Ultimate Edition), for readers' route filters */
+export const STEP_TAG = /@tag\(([\w .+-]{1,30})\)/g;
 
 function inl(raw: string, ctx: Ctx) {
   let s = esc(raw);
@@ -71,6 +76,7 @@ function inl(raw: string, ctx: Ctx) {
       ? `<button type="button" class="entchip" data-entry="${esc(id)}" style="--pc:${e.color}" title="Compendium: ${esc(e.sectionName)}">${BOOKSM}${esc(e.name)}${e.count ? `<small class="entnum">${esc(e.count)}</small>` : ''}</button>`
       : `<span class="pinchip miss">unknown entry ${esc(id)}</span>`;
   });
+  s = s.replace(STEP_TAG, (_m, t: string) => `<span class="steptag">${t.trim()}</span>`);
   return s.replace(/@pin\(([\w-]+)\)/g, (_m, id: string) => {
     const p = (ctx.g.pins || []).find((p) => p.id === id);
     return p
@@ -206,6 +212,11 @@ function block(lines: string[], ctx: Ctx, top: boolean) {
       ctx.checks.push(id);
       if (ctx.cur) ctx.sec[ctx.cur].push(id);
       for (const pm of text.matchAll(/@pin\(([\w-]+)\)/g)) (ctx.pinChecks[pm[1]] ||= []).push(id);
+      for (const tm of text.matchAll(STEP_TAG)) {
+        const tg = tm[1].trim();
+        (ctx.checkTags[id] ||= []).push(tg);
+        if (!ctx.tags.includes(tg)) ctx.tags.push(tg);
+      }
       for (const em of text.matchAll(/@entry\(([\w-]+)\)/g)) {
         (ctx.entryChecks[em[1]] ||= []).push(id);
         (ctx.checkEntries[id] ||= []).push(em[1]);
@@ -247,6 +258,8 @@ export function render(g: GuideDoc, entries: Record<string, EntryInfo> = {}): Re
     pinChecks: {},
     entryChecks: {},
     checkEntries: {},
+    checkTags: {},
+    tags: [],
     sec: {},
     splits: [],
     missables: [],
@@ -254,8 +267,8 @@ export function render(g: GuideDoc, entries: Record<string, EntryInfo> = {}): Re
     ids: {},
   };
   ctx.html = block(String(g.body || '').split(/\r?\n/), ctx, true);
-  const { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, sec, splits, missables } = ctx;
-  return { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, sec, splits, missables };
+  const { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, checkTags, tags, sec, splits, missables } = ctx;
+  return { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, checkTags, tags, sec, splits, missables };
 }
 
 /** Stats stored with a guide so lists never need the body. */

@@ -194,6 +194,9 @@ async function addEntries(sb: SupabaseClient, gameId: string, sectionId: string,
   const rows = [...pending.values()];
   const created = new Map<string, NewEntry>();
   if (rows.length) {
+    // one millisecond apart, so items pasted together keep their order for the collectible counter
+    const t0 = Date.now();
+    rows.forEach((r, i) => (r.created_at = new Date(t0 + i).toISOString()));
     const { data, error } = await sb.from('compendium_entries').insert(rows).select('*');
     if (error) return { error: error.message };
     for (const e of data || []) created.set(e.key, toEntry(e));

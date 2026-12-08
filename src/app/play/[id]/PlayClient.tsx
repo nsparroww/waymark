@@ -12,7 +12,7 @@ import { tileAndUpload } from '@/lib/tiler';
 import type { EntryInfo, Game, Pin } from '@/lib/types';
 import MapView, { type GameMap } from '@/components/MapView';
 import EntryEditor, { type EditEntry } from '@/components/EntryEditor';
-import { fromEditable, moveBlock, replaceLines, splitBlocks, toEditable, type Editable } from '@/lib/blocks';
+import { cleanTags, fromEditable, moveBlock, replaceLines, splitBlocks, toEditable, type Editable } from '@/lib/blocks';
 import { useKeyboard } from '@/lib/useKeyboard';
 import { mediaUrl } from '@/lib/media';
 import { supabaseBrowser } from '@/lib/supabase/client';
@@ -666,6 +666,7 @@ export default function PlayClient({
                       secKey={SEC_KEY}
                       onEditEntry={(e) => setEditingEntry(e)}
                       map={gmap}
+                      knownTags={r.tags}
                       mapPins={mapPins}
                       spot={stepSpot}
                       onSpot={setStepSpot}
@@ -695,6 +696,7 @@ export default function PlayClient({
                       secKey={SEC_KEY}
                       onEditEntry={(e) => setEditingEntry(e)}
                       map={gmap}
+                      knownTags={r.tags}
                       mapPins={mapPins}
                       spot={stepSpot}
                       onSpot={setStepSpot}
@@ -1075,7 +1077,10 @@ function BlockEditor({
   mapPins = [],
   spot,
   onSpot,
+  knownTags = [],
 }: {
+  /** tags already used in this guide, for suggestions */
+  knownTags?: string[];
   map?: GameMap | null;
   mapPins?: MapPin[];
   /** where this step is pinned on the game map */
@@ -1147,6 +1152,7 @@ function BlockEditor({
           ))}
         </div>
       ) : null}
+      {draft.kind === 'step' ? <TagField tags={draft.tags || []} known={knownTags} onChange={(tags) => set({ tags })} /> : null}
       {draft.kind === 'step' && map && onSpot ? (
         <div className="spotrow">
           <button type="button" className={'btn sm' + (spot ? '' : ' pri')} onClick={() => setPlacing(true)}>
@@ -1362,5 +1368,25 @@ function CountLine({ sec, sub, next, onSet }: { sec?: { id: string; name: string
         # Count {sub || sec.name} (3/53)
       </button>
     </p>
+  );
+}
+
+/** Step tags, for readers' route filters ("Ultimate Edition only"). */
+function TagField({ tags, known, onChange }: { tags: string[]; known: string[]; onChange: (t: string[]) => void }) {
+  const [raw, setRaw] = useState(tags.join(', '));
+  const sugg = known.filter((k) => !tags.includes(k));
+  return (
+    <div className="tagfield">
+      <input type="text" value={raw} onChange={(e) => { setRaw(e.target.value); onChange(cleanTags(e.target.value)); }} onBlur={() => setRaw(cleanTags(raw).join(', '))} placeholder="Tags (optional): Ultimate Edition, PS5…" maxLength={120} aria-label="Tags" />
+      {sugg.length ? (
+        <div className="tagsugg">
+          {sugg.slice(0, 6).map((k) => (
+            <button key={k} type="button" className="chip" onClick={() => { const t = [...tags, k]; onChange(t); setRaw(t.join(', ')); }}>
+              + {k}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }
