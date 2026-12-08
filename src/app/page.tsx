@@ -14,13 +14,14 @@ export default async function Home(props: PageProps<'/'>) {
   const sort = sp.sort === 'new' ? 'new' : 'top';
   const { sb, user } = await currentUser();
 
-  const [guides, prog, { data: gameRows }, { data: counts }] = await Promise.all([
+  const [guides, prog, { data: gameRows }, { data: counts }, recent] = await Promise.all([
     listGuides(sb, { q, type, sort }),
     myProgress(sb, user?.id),
     q
       ? sb.from('games').select('*').ilike('name', `%${q.replace(/[%,()*\\]/g, ' ').trim()}%`).order('name').limit(24)
       : sb.from('games').select('*').order('name').limit(200),
     sb.from('guides').select('game_id').eq('status', 'published').limit(5000),
+    q || type ? Promise.resolve([]) : listGuides(sb, { sort: 'new', limit: 10 }),
   ]);
   const perGame = new Map<string, number>();
   for (const r of counts || []) perGame.set(r.game_id, (perGame.get(r.game_id) || 0) + 1);
@@ -122,6 +123,30 @@ export default async function Home(props: PageProps<'/'>) {
         </section>
       ) : null}
 
+      {recent.length ? (
+        <section className="wrap sec">
+          <div className="sechead">
+            <h2>Recently updated</h2>
+            <Link href="/?sort=new#guides">See all</Link>
+          </div>
+          <div className="rowscroll rrow">
+            {recent.map((g) => (
+              <Link key={g.id} href={`/guides/${g.id}`} className="rcard">
+                {g.game?.cover_url ? <img src={mediaUrl(g.game.cover_url)} alt="" loading="lazy" /> : <span className="rcard-noart" />}
+                <span className="rcard-body">
+                  <TypeBadge type={g.type} />
+                  <b>{g.title}</b>
+                  <span className="mute">{g.game?.name}</span>
+                  <span className="rcard-when">
+                    Updated {ago(g.updated_at)} · v{g.version}
+                  </span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {q ? (
         <section className="wrap sec">
           <div className="sechead">
@@ -156,7 +181,7 @@ export default async function Home(props: PageProps<'/'>) {
         ))
       )}
 
-      <section className="wrap sec">
+      <section className="wrap sec" id="guides">
         <div className="sechead">
           <h2>Guides</h2>
           <SortSeg base="/" sort={sort} extra={{ q: q || undefined, type }} />
@@ -174,4 +199,14 @@ export default async function Home(props: PageProps<'/'>) {
       </section>
     </>
   );
+}
+
+/** "5 min ago", "3 h ago", "2 days ago", then a date. */
+function ago(iso: string) {
+  const m = Math.max(0, (Date.now() - new Date(iso).getTime()) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${Math.round(m)} min ago`;
+  if (m < 1440) return `${Math.round(m / 60)} h ago`;
+  if (m < 10080) return `${Math.round(m / 1440)} day${Math.round(m / 1440) === 1 ? '' : 's'} ago`;
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }

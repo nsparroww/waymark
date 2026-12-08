@@ -37,6 +37,7 @@ export async function saveGuide(input: SaveInput): Promise<{ id?: string; error?
   if (!isType(input.type)) return { error: 'Pick a guide type.' };
 
   let gameId = String(input.game || '');
+  if (!gameId) return { error: 'Choose the game first.' };
   if (gameId === '__new') {
     const name = String(input.newGame || '').trim().slice(0, 160);
     if (!name) return { error: 'Name the game.' };

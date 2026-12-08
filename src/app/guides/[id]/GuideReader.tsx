@@ -1,5 +1,6 @@
 'use client';
 import ShareButton from '@/components/ShareButton';
+import EmbedButton from '@/components/EmbedButton';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -752,6 +753,7 @@ export default function GuideReader({
               {spoil ? 'Hide spoilers' : 'Show all spoilers'}
             </button>
             {published ? <ShareButton className="btn sm" title={guide.title} path={`/guides/${guide.id}`} /> : null}
+            {published ? <EmbedButton className="btn sm" path={`/embed/guide/${guide.id}`} height={240} what={guide.title} /> : null}
             {r.checks.length ? (
               <button type="button" className="btn sm" onClick={clearTicks}>
                 Clear my ticks

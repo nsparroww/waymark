@@ -7,6 +7,8 @@ import { CATS, COMP_COLORS, render, TYPES } from '@/lib/format';
 import { mountMap } from '@/lib/map-dom';
 import { mountSplits } from '@/lib/splits-dom';
 import { saveGuide } from './actions';
+import GamePicker, { type PickGame } from '@/components/GamePicker';
+import { mediaUrl } from '@/lib/media';
 import type { EntryInfo, GuideDoc, GuideType, MapSpec, Pin } from '@/lib/types';
 
 export type Draft = { game: string; newGame: string; type: string; title: string; summary: string; body: string; pins: Pin[]; images: Record<string, string>; map: MapSpec | null };
@@ -77,7 +79,7 @@ export default function Editor({
   forkTitle,
   gameParam,
 }: {
-  games: { id: string; name: string }[];
+  games: PickGame[];
   userId: string;
   initial: Draft | null;
   mode: 'new' | 'edit' | 'fork';
@@ -86,8 +88,9 @@ export default function Editor({
   gameParam?: string;
 }) {
   const router = useRouter();
-  const blank = (): Draft => ({ game: gameParam && games.some((g) => g.id === gameParam) ? gameParam : games[0]?.id || '__new', newGame: '', type: 'complete', title: '', summary: '', body: TPL.complete, pins: [], images: {}, map: null });
+  const blank = (): Draft => ({ game: gameParam && games.some((g) => g.id === gameParam) ? gameParam : '', newGame: '', type: 'complete', title: '', summary: '', body: TPL.complete, pins: [], images: {}, map: null });
   const [d, setD] = useState<Draft>(() => initial || blank());
+  const chosen = games.find((g) => g.id === d.game);
   const [tab, setTab] = useState<'write' | 'map' | 'preview'>('write');
   const [status, setStatus] = useState('');
   const [err, setErr] = useState('');
@@ -95,6 +98,7 @@ export default function Editor({
   const [toastMsg, setToastMsg] = useState('');
   const [pending, setPending] = useState<(Partial<Pin> & { x: number; y: number; edit?: boolean }) | null>(null);
   const [picker, setPicker] = useState(false);
+  const [gamePick, setGamePick] = useState(false); // the game chooser; it also opens on its own while no game is chosen
   const [gameEntries, setEntries] = useState<Record<string, EntryInfo>>({});
   const entries = useMemo(() => (d.game === '__new' ? {} : gameEntries), [d.game, gameEntries]);
   const [sure, setSure] = useState(false);
@@ -137,7 +141,7 @@ export default function Editor({
 
   // compendium entries of the chosen game, for the picker and the preview
   useEffect(() => {
-    if (d.game === '__new') return;
+    if (d.game === '__new' || !d.game) return;
     let off = false;
     const sb = supabaseBrowser();
     Promise.all([sb.from('compendium_sections').select('id,name').eq('game_id', d.game).order('position'), sb.from('compendium_entries').select('id,key,name,category,location,note,section_id').eq('game_id', d.game)]).then(([s, e]) => {
@@ -335,15 +339,27 @@ export default function Editor({
         <div className="ehead">
           <div>
             <label htmlFor="e-game">Game</label>
-            <select id="e-game" value={d.game} onChange={(e) => set({ game: e.target.value })}>
-              {games.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
-              <option value="__new">Another game…</option>
-            </select>
+            <button type="button" id="e-game" className={d.game ? 'gamefield' : 'gamefield empty'} onClick={() => setGamePick(true)}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- small cover thumbnail */}
+              {chosen?.cover_url ? <img src={mediaUrl(chosen.cover_url)} alt="" /> : null}
+              <span>{chosen ? chosen.name : d.game === '__new' ? 'New game' : 'Choose a game…'}</span>
+              <small>Change</small>
+            </button>
             {d.game === '__new' ? <input type="text" id="e-newgame" placeholder="Game name" style={{ marginTop: 8 }} value={d.newGame} onChange={(e) => set({ newGame: e.target.value })} /> : null}
+            {gamePick || !d.game ? (
+              <GamePicker
+                games={games}
+                onPick={(id) => {
+                  set({ game: id });
+                  setGamePick(false);
+                }}
+                onNew={(name) => {
+                  set({ game: '__new', newGame: name });
+                  setGamePick(false);
+                }}
+                onClose={d.game ? () => setGamePick(false) : mode === 'new' ? () => router.back() : undefined}
+              />
+            ) : null}
           </div>
           <div>
             <label htmlFor="e-type">Guide type</label>

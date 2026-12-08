@@ -2,6 +2,7 @@
 // "All 53 guns": one category or sub-category as a checklist with ticks, numbers and map links.
 import { useState } from 'react';
 import Link from 'next/link';
+import EmbedButton from '@/components/EmbedButton';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { toggleEntry, type CompData } from '@/lib/compendium';
 import type { EntryInfo } from '@/lib/types';
@@ -90,6 +91,7 @@ export default function ChecklistClient({
         <button type="button" className="btn sm" onClick={() => print()}>
           ⎙ Print / PDF
         </button>
+        <EmbedButton className="btn sm" path={`/embed/checklist/${game.id}?section=${section.id}${sub ? `&sub=${encodeURIComponent(sub)}` : ''}`} height={520} what={`${game.name}: all ${what}`} />
         {hasMap ? (
           <Link className="btn sm" href={`/games/${game.id}/map?section=${section.id}`}>
             📍 Map

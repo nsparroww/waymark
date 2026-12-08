@@ -15,7 +15,13 @@ export default async function WritePage(props: PageProps<'/write'>) {
     const q = new URLSearchParams(Object.entries({ edit, fork, game: gameParam }).filter(([, v]) => v) as [string, string][]).toString();
     redirect(`/login?next=${encodeURIComponent('/write' + (q ? '?' + q : ''))}`);
   }
-  const { data: games } = await sb.from('games').select('id,name').order('name').limit(1000);
+  const [{ data: rows }, { data: counts }] = await Promise.all([
+    sb.from('games').select('id,name,cover_url').order('name').limit(5000),
+    sb.from('guides').select('game_id').eq('status', 'published').limit(10000),
+  ]);
+  const per = new Map<string, number>();
+  for (const c of counts || []) per.set(c.game_id, (per.get(c.game_id) || 0) + 1);
+  const games = (rows || []).map((g) => ({ ...g, guides: per.get(g.id) || 0 }));
 
   let initial: Draft | null = null;
   let mode: 'new' | 'edit' | 'fork' = 'new';
