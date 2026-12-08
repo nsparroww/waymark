@@ -32,7 +32,13 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
         <Cover game={g} />
         <div>
           <div className="crumb">
-            <Link href="/">Browse</Link> / {g.name}
+            <Link href="/">Browse</Link> /{' '}
+            {g.series ? (
+              <>
+                <Link href={`/games?series=${encodeURIComponent(g.series)}`}>{g.series}</Link> /{' '}
+              </>
+            ) : null}
+            {g.name}
           </div>
           <h1>
             {g.name}
@@ -41,6 +47,13 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
           <p className="mute" style={{ margin: '0 0 16px' }}>
             {[g.genre, g.release_year].filter(Boolean).join(' · ')} · {all.length} guide{all.length === 1 ? '' : 's'}
           </p>
+          {g.platforms ? (
+            <p className="platforms">
+              {g.platforms.split(/,\s*/).map((p) => (
+                <span key={p}>{p}</span>
+              ))}
+            </p>
+          ) : null}
           <Link className="btn pri" href={`/write?game=${g.id}`}>
             Write a guide for {g.name}
           </Link>

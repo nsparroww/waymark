@@ -29,7 +29,7 @@ Needs Node 20.9+ and Docker.
 npm install
 npx supabase start          # local Postgres, auth and storage in Docker
 npx supabase db reset       # applies supabase/migrations
-npm run seed                # sample games, guides and compendium
+npm run seed                # the game catalogue (every Zelda and GTA game)
 npm run dev                 # http://localhost:3000
 ```
 
@@ -44,8 +44,8 @@ Checks: `npm run typecheck`, `npx eslint src scripts`, `npm run build`.
 No command line needed: everything is done on the Supabase and Vercel websites.
 
 1. **Supabase** (database, accounts, image storage): create a project at supabase.com. In its
-   **SQL Editor**, paste and run `supabase/migrations/20261208000100_init.sql`, then
-   `supabase/seed.sql` (sample content; safe to re-run).
+   **SQL Editor**, paste and run each file in `supabase/migrations/` in order, then
+   `supabase/seed.sql` (the game catalogue; safe to re-run).
 2. **Vercel** (hosting): import this GitHub repository and add two environment variables from
    Supabase → Project Settings → API Keys / Data API: `NEXT_PUBLIC_SUPABASE_URL` and
    `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Deploy.
@@ -53,14 +53,16 @@ No command line needed: everything is done on the Supabase and Vercel websites.
    add `https://<address>/auth/callback` to the redirect URLs.
 
 Keep the secret key (`sb_secret_…`) out of Vercel; it is only for local scripts such as `npm run seed`.
-After changing `supabase/seed/sample-data.json`, regenerate the SQL with `npm run seed:sql`.
+To add games: add them to `supabase/seed/games.json`, put a cover at `public/covers/<id>.webp`
+(the id is the name in lower case with dashes), run `npm run seed:sql`, then paste `supabase/seed.sql`
+into the SQL Editor. Re-running it removes other seeded games, never games that users added.
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
 | `supabase/migrations/` | Database schema, security rules and the media bucket |
-| `supabase/seed/sample-data.json`, `scripts/seed.mts` | Sample content and its loader |
+| `supabase/seed/games.json`, `public/covers/`, `scripts/catalog.ts` | The game catalogue and its covers |
 | `src/lib/format.ts` | Guide markup renderer, shared by server and browser |
 | `src/lib/compendium.ts` | Compendium loading and collect/uncollect logic |
 | `src/lib/map-dom.ts`, `src/lib/splits-dom.ts` | Interactive map and splits timer |

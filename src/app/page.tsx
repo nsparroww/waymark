@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { currentUser } from '@/lib/supabase/server';
 import { listGuides, myProgress, GUIDE_LIST } from '@/lib/queries';
-import { GameCard, GuideRow, SortSeg, TypeBadge, TypeChips } from '@/components/bits';
+import { bySeries, GameCard, GuideRow, SortSeg, TypeBadge, TypeChips } from '@/components/bits';
 import { HOLLOW, pinG } from '@/lib/art';
 import { render } from '@/lib/format';
 import type { Game, GuideDoc, GuideListItem } from '@/lib/types';
@@ -23,7 +23,9 @@ export default async function Home(props: PageProps<'/'>) {
   ]);
   const perGame = new Map<string, number>();
   for (const r of counts || []) perGame.set(r.game_id, (perGame.get(r.game_id) || 0) + 1);
-  const games = ((gameRows || []) as Game[]).sort((a, b) => (perGame.get(b.id) || 0) - (perGame.get(a.id) || 0) || a.name.localeCompare(b.name)).slice(0, q ? 24 : 8);
+  const allGames = (gameRows || []) as Game[];
+  const games = [...allGames].sort((a, b) => (perGame.get(b.id) || 0) - (perGame.get(a.id) || 0) || a.name.localeCompare(b.name)).slice(0, 24);
+  const shelves = bySeries(allGames, true);
 
   // Continue where you left off
   let cont: { g: GuideListItem; done: number; next?: string }[] = [];
@@ -106,21 +108,39 @@ export default async function Home(props: PageProps<'/'>) {
         </section>
       ) : null}
 
-      <section className="wrap sec">
-        <div className="sechead">
-          <h2>{q ? 'Matching games' : 'Games'}</h2>
-          <Link href="/games">All games</Link>
-        </div>
-        {games.length ? (
-          <div className="shelf">
-            {games.map((g) => (
-              <GameCard key={g.id} game={g} count={perGame.get(g.id) || 0} />
-            ))}
+      {q ? (
+        <section className="wrap sec">
+          <div className="sechead">
+            <h2>Matching games</h2>
+            <Link href="/games">All games</Link>
           </div>
-        ) : (
-          <div className="empty">No games match. Try another name.</div>
-        )}
-      </section>
+          {games.length ? (
+            <div className="shelf">
+              {games.map((g) => (
+                <GameCard key={g.id} game={g} count={perGame.get(g.id) || 0} />
+              ))}
+            </div>
+          ) : (
+            <div className="empty">No games match. Try another name.</div>
+          )}
+        </section>
+      ) : (
+        shelves.map((sh) => (
+          <section key={sh.series} className="wrap sec series">
+            <div className="sechead">
+              <h2>{sh.series}</h2>
+              <Link href={sh.key ? `/games?series=${encodeURIComponent(sh.key)}` : '/games'}>
+                All {sh.games.length} games
+              </Link>
+            </div>
+            <div className="rowscroll">
+              {sh.games.map((g) => (
+                <GameCard key={g.id} game={g} count={perGame.get(g.id) || 0} short />
+              ))}
+            </div>
+          </section>
+        ))
+      )}
 
       <section className="wrap sec">
         <div className="sechead">

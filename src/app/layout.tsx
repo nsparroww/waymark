@@ -55,7 +55,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <div>
               <b style={{ color: 'var(--ink)' }}>Waymark</b> · walkthroughs written by players: 100% routes, lore and canon, speedruns.
             </div>
-            <div>Games marked Sample, and their guides, are example content.</div>
+            <div>Covers: publisher box art, via Wikipedia.</div>
           </div>
         </footer>
       </body>

@@ -21,6 +21,8 @@ export type Game = {
   name: string;
   genre: string | null;
   release_year: number | null;
+  series?: string | null;
+  platforms?: string | null;
   cover_url: string | null;
   art: string | null;
   is_sample: boolean;

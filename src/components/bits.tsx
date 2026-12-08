@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { cover } from '@/lib/art';
 import { esc, fmtDate, TYPES } from '@/lib/format';
+import { mediaUrl } from '@/lib/media';
 import type { Game, GuideListItem, GuideType } from '@/lib/types';
 
 export function TypeBadge({ type }: { type: GuideType }) {
@@ -12,11 +13,19 @@ export function TypeBadge({ type }: { type: GuideType }) {
   );
 }
 
+/** Box art over a blurred, enlarged copy of itself, so covers of any shape fill the frame without cropping. */
 export function Cover({ game, className = 'art' }: { game: Pick<Game, 'id' | 'name' | 'art' | 'cover_url'>; className?: string }) {
-  const html = game.cover_url
-    ? `<img src="${esc(game.cover_url)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover">`
+  const src = game.cover_url ? mediaUrl(game.cover_url) : '';
+  const html = src
+    ? `<img class="bg" src="${esc(src)}" alt="" aria-hidden="true" loading="lazy" decoding="async"><img class="box" src="${esc(src)}" alt="${esc(game.name)} cover" loading="lazy" decoding="async">`
     : cover(game.art, game.name, game.id.replace(/[^a-z0-9]/g, ''));
-  return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className={className + (src ? ' hascover' : '')} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+/** "The Legend of Zelda: Ocarina of Time" in the Zelda series reads as "Ocarina of Time". */
+export function shortName(game: Pick<Game, 'name' | 'series'>) {
+  const pre = game.series ? game.series + ': ' : '';
+  return pre && game.name.startsWith(pre) && game.name.length > pre.length ? game.name.slice(pre.length) : game.name;
 }
 
 export const THUMB = (
@@ -57,21 +66,37 @@ export function GuideRow({ g, done, next }: { g: GuideListItem; done?: number; n
   );
 }
 
-export function GameCard({ game, count }: { game: Game; count: number }) {
+export function GameCard({ game, count, short }: { game: Game; count: number; short?: boolean }) {
+  const title = short ? shortName(game) : game.name;
   return (
-    <Link className="game" href={`/games/${game.id}`}>
+    <Link className="game" href={`/games/${game.id}`} title={game.name}>
       <Cover game={game} />
       <div className="t">
         <h3>
-          {game.name}
+          {title}
           {game.is_sample ? <span className="tag">Sample</span> : null}
         </h3>
-        <div className="mute" style={{ fontSize: 14.5 }}>
-          {[game.genre, game.release_year].filter(Boolean).join(' · ')} · {count ? `${count} guide${count === 1 ? '' : 's'}` : 'no guides yet'}
+        <div className="mute gmeta">
+          {[game.release_year, count ? `${count} guide${count === 1 ? '' : 's'}` : 'no guides yet'].filter(Boolean).join(' · ')}
         </div>
       </div>
     </Link>
   );
+}
+
+/** Groups games by series, games without one last under "More games". */
+export function bySeries(games: Game[], newestFirst = false) {
+  const groups = new Map<string, Game[]>();
+  for (const g of games) {
+    const k = g.series || '';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(g);
+  }
+  const dir = newestFirst ? -1 : 1;
+  for (const list of groups.values()) list.sort((a, b) => dir * ((a.release_year || 0) - (b.release_year || 0)) || a.name.localeCompare(b.name));
+  return [...groups.entries()]
+    .sort(([a, x], [b, y]) => (a ? 0 : 1) - (b ? 0 : 1) || y.length - x.length || a.localeCompare(b))
+    .map(([series, list]) => ({ series: series || 'More games', key: series, games: list }));
 }
 
 export function SortSeg({ base, sort, extra = {} }: { base: string; sort: string; extra?: Record<string, string | undefined> }) {
