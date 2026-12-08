@@ -6,6 +6,7 @@ import { listGuides, myProgress } from '@/lib/queries';
 import { loadCompendium } from '@/lib/compendium';
 import { Cover, GuideRow, SortSeg, TypeChips } from '@/components/bits';
 import type { Game } from '@/lib/types';
+import { startPlaythrough } from '@/app/play/actions';
 
 export async function generateMetadata(props: PageProps<'/games/[id]'>): Promise<Metadata> {
   const { id } = await props.params;
@@ -24,6 +25,9 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
   if (!data) notFound();
   const g = data as Game;
   const [all, prog, comp] = await Promise.all([listGuides(sb, { game: id, sort }), myProgress(sb, user?.id), loadCompendium(sb, id, user?.id)]);
+  const { data: drafts } = user
+    ? await sb.from('guides').select('id,title,check_count,updated_at').eq('game_id', id).eq('author_id', user.id).eq('status', 'draft').order('updated_at', { ascending: false })
+    : { data: null };
   const shown = type ? all.filter((x) => x.type === type) : all;
   const total = Object.keys(comp.entries).length;
   return (
@@ -54,9 +58,56 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
               ))}
             </p>
           ) : null}
-          <Link className="btn pri" href={`/write?game=${g.id}`}>
-            Write a guide for {g.name}
-          </Link>
+          <div className="gacts">
+            <form action={startPlaythrough}>
+              <input type="hidden" name="game" value={g.id} />
+              <input type="hidden" name="type" value="complete" />
+              <button className="btn pri" type="submit">
+                Start a 100% playthrough
+              </button>
+            </form>
+            <Link className="btn" href={`/write?game=${g.id}`}>
+              Write a full guide
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <section className="wrap">
+        <div className="contrib">
+          <div>
+            <h2>Write while you play</h2>
+            <p className="mute">
+              Play mode is a private draft built for your phone: tap to add a step, a mission, a missable or a screenshot as you go. Anything collectible goes into the{' '}
+              {g.name} compendium at the same time, so the guide and the compendium fill up together. Publish when you are ready.
+            </p>
+            <form action={startPlaythrough} className="contrib-types">
+              <input type="hidden" name="game" value={g.id} />
+              {(
+                [
+                  ['complete', '100% walkthrough'],
+                  ['story', 'Story only'],
+                  ['collect', 'Collectibles'],
+                  ['speedrun', 'Speedrun'],
+                  ['lore', 'Lore'],
+                ] as const
+              ).map(([t, label]) => (
+                <button key={t} className="chip" type="submit" name="type" value={t}>
+                  {label}
+                </button>
+              ))}
+            </form>
+          </div>
+          {drafts?.length ? (
+            <div className="mydrafts">
+              <b>Your drafts</b>
+              {drafts.map((d) => (
+                <Link key={d.id} href={`/play/${d.id}`}>
+                  {d.title} <span className="mute">· {d.check_count} steps</span>
+                </Link>
+              ))}
+            </div>
+          ) : null}
         </div>
       </section>
 

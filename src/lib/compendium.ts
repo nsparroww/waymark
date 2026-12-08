@@ -20,7 +20,7 @@ export type CompData = {
 export async function loadCompendium(sb: SupabaseClient, gameId: string, userId?: string): Promise<CompData> {
   const [{ data: secs }, { data: ents }] = await Promise.all([
     sb.from('compendium_sections').select('id,name,position,created_by').eq('game_id', gameId).order('position').order('created_at'),
-    sb.from('compendium_entries').select('id,key,name,category,location,note,section_id,created_by').eq('game_id', gameId).order('created_at'),
+    sb.from('compendium_entries').select('*').eq('game_id', gameId).order('created_at'),
   ]);
   const sections: CompSection[] = (secs || []).map((s, i) => ({ id: s.id, name: s.name, position: s.position, color: COMP_COLORS[i % COMP_COLORS.length], mine: !!userId && s.created_by === userId, entries: [] }));
   const byId = new Map(sections.map((s) => [s.id, s]));
@@ -28,7 +28,7 @@ export async function loadCompendium(sb: SupabaseClient, gameId: string, userId?
   for (const e of ents || []) {
     const s = byId.get(e.section_id);
     if (!s) continue;
-    const info = { id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: s.id, sectionName: s.name, color: s.color };
+    const info = { id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: s.id, sectionName: s.name, color: s.color, unverified: !!e.unverified };
     entries[e.key] = info;
     s.entries.push({ ...info, mine: !!userId && e.created_by === userId });
   }

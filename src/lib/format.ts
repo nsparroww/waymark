@@ -188,7 +188,9 @@ function block(lines: string[], ctx: Ctx, top: boolean) {
     }
     if ((m = t.match(/^[-*] \[( |x)\]\s+(.+)$/i))) {
       fP();
-      const text = m[2];
+      // "- [ ] ? text" is a step the author has not confirmed yet
+      const unv = /^\?\s/.test(m[2]);
+      const text = unv ? m[2].replace(/^\?\s+/, '') : m[2];
       const id = uid(ctx, 'c-' + slug(text.replace(TAG_RE, '')));
       ctx.checkText[id] = text.replace(TAG_RE, '').replace(/[*|`]/g, '').trim();
       ctx.checks.push(id);
@@ -198,7 +200,8 @@ function block(lines: string[], ctx: Ctx, top: boolean) {
         (ctx.entryChecks[em[1]] ||= []).push(id);
         (ctx.checkEntries[id] ||= []).push(em[1]);
       }
-      li('ul', 'checks', `<li><label class="chk"><input type="checkbox" data-c="${id}" aria-label="Done"><span>${inl(text, ctx)}</span></label></li>`);
+      const badge = unv ? '<span class="unv" title="The author has not confirmed this yet">Unverified</span> ' : '';
+      li('ul', 'checks', `<li><label class="chk"><input type="checkbox" data-c="${id}" aria-label="Done"><span>${badge}${inl(text, ctx)}</span></label></li>`);
       continue;
     }
     if ((m = t.match(/^[-*]\s+(.+)$/))) {

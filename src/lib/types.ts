@@ -55,4 +55,5 @@ export type EntryInfo = {
   sectionId: string;
   sectionName: string;
   color: string;
+  unverified?: boolean;
 };

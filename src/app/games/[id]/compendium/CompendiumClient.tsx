@@ -133,7 +133,14 @@ export default function CompendiumClient({ game, data, signedIn, initialSection 
                         )}
                       </span>
                       <div>
-                        <h3>{e.name}</h3>
+                        <h3>
+                          {e.name}
+                          {e.unverified ? (
+                            <span className="unv" title="Not confirmed yet">
+                              Unverified
+                            </span>
+                          ) : null}
+                        </h3>
                         <div className="mute" style={{ fontSize: 14.5 }}>
                           {e.category}
                         </div>

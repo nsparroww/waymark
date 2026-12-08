@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { currentUser, supabaseServer } from '@/lib/supabase/server';
@@ -21,7 +22,7 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
   const { sb, user } = await currentUser();
   const { data: g } = await sb
     .from('guides')
-    .select('id,game_id,type,title,summary,body,pins,images,map,version,updated_at,like_count,author_id,author_name,author:profiles(username),game:games(id,name)')
+    .select('id,game_id,type,title,summary,body,pins,images,map,version,updated_at,like_count,status,author_id,author_name,author:profiles(username),game:games(id,name)')
     .eq('id', id)
     .maybeSingle();
   if (!g) notFound();
@@ -34,13 +35,22 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
   const game = g.game as unknown as { id: string; name: string };
   const doc: GuideDoc = { id: g.id, game_id: g.game_id, title: g.title, body: g.body, pins: g.pins || [], images: g.images || {}, map: g.map };
   return (
-    <GuideReader
+    <>
+      {g.status === 'draft' ? (
+        <div className="draftbar">
+          <div className="wrap">
+            <b>Draft.</b> Only you can see this guide. <Link href={`/play/${g.id}`}>Continue in Play mode</Link>
+          </div>
+        </div>
+      ) : null}
+      <GuideReader
       guide={doc}
       meta={{ type: g.type as GuideType, version: g.version, updated_at: g.updated_at, like_count: g.like_count, author, isMine: !!user && g.author_id === user.id }}
       game={game}
       comp={comp}
       initialProgress={user ? (prog.data || []).map((r) => r.check_id) : null}
       initialLiked={!!vote.data}
-    />
+      />
+    </>
   );
 }

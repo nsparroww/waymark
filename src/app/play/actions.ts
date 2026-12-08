@@ -1,0 +1,244 @@
+'use server';
+// Play mode: a private draft guide that grows a few lines at a time while the author plays.
+import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { currentUser } from '@/lib/supabase/server';
+import { guideStats, slug } from '@/lib/format';
+import { isType } from '@/lib/queries';
+import { collectibleStep, parseCollectible, parseNotes, type NoteCollectible } from '@/lib/shorthand';
+import type { GuideDoc } from '@/lib/types';
+
+export type NewEntry = { id: string; key: string; name: string; category: string; location: string; note: string; sectionId: string; unverified: boolean };
+export type PlayResult = { body?: string; images?: Record<string, string>; entries?: NewEntry[]; sections?: { id: string; name: string }[]; error?: string };
+
+const STARTERS: Record<string, string> = {
+  complete: '# Before you start\nWhat this guide covers, and anything missable.\n',
+  story: '# Before you start\nHow long the story is and which choices matter.\n',
+  collect: '# Before you start\nWhat there is to collect, and how many.\n',
+  speedrun: '# Route overview\nCategory, version and the main tricks.\n',
+  lore: '# How to read this guide\nEvery claim is labelled canon, inferred or theory.\n',
+  boss: '# Before you start\nRecommended gear and level.\n',
+};
+const TITLES: Record<string, string> = { complete: '100% walkthrough', story: 'Story walkthrough', collect: 'Collectibles guide', speedrun: 'Speedrun route', lore: 'Lore guide', boss: 'Boss guide' };
+
+/** Starts a draft for a game (or reopens the author's existing draft of that kind) and opens Play mode. */
+export async function startPlaythrough(form: FormData) {
+  const gameId = String(form.get('game') || '');
+  const type = String(form.get('type') || 'complete');
+  const { sb, user } = await currentUser();
+  if (!user) redirect(`/login?next=${encodeURIComponent('/games/' + gameId)}`);
+  if (!isType(type)) throw new Error('Unknown guide type');
+  const { data: game } = await sb.from('games').select('id,name').eq('id', gameId).maybeSingle();
+  if (!game) throw new Error('Unknown game');
+  const { data: existing } = await sb.from('guides').select('id').eq('game_id', gameId).eq('author_id', user.id).eq('status', 'draft').eq('type', type).limit(1).maybeSingle();
+  if (existing) redirect(`/play/${existing.id}`);
+  const body = STARTERS[type];
+  const doc: GuideDoc = { id: 'new', game_id: gameId, title: '', body, pins: [], images: {}, map: null };
+  const { data, error } = await sb
+    .from('guides')
+    .insert({ game_id: gameId, type, title: `${game.name} ${TITLES[type]}`, summary: '', body, pins: [], images: {}, map: null, status: 'draft', ...guideStats(doc) })
+    .select('id')
+    .single();
+  if (error) throw new Error(error.message);
+  redirect(`/play/${data.id}`);
+}
+
+type Draft = { id: string; game_id: string; title: string; body: string; images: Record<string, string>; status: string };
+
+async function myGuide(sb: SupabaseClient, userId: string, id: string): Promise<Draft | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const { data } = await sb.from('guides').select('id,game_id,title,body,images,status,author_id').eq('id', id).maybeSingle();
+  return data && data.author_id === userId ? (data as Draft) : null;
+}
+
+async function saveBody(sb: SupabaseClient, g: Draft, body: string, images = g.images || {}) {
+  if (body.length > 400_000) return 'This guide is very long. Split it into a second guide.';
+  const doc: GuideDoc = { id: g.id, game_id: g.game_id, title: g.title, body, pins: [], images, map: null };
+  const { error } = await sb.from('guides').update({ body, images, ...guideStats(doc) }).eq('id', g.id);
+  return error?.message;
+}
+
+const joinBody = (body: string, add: string) => {
+  const b = body.replace(/\s+$/, '');
+  return (b ? b + '\n' : '') + add.replace(/\s+$/, '') + '\n';
+};
+
+/** Appends ready-made markup lines (a step, a heading, a warning…). */
+export async function appendLines(id: string, text: string): Promise<PlayResult> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Draft not found.' };
+  const add = String(text || '').slice(0, 20_000);
+  if (!add.trim()) return { error: 'Nothing to add.' };
+  const body = joinBody(g.body, add);
+  const err = await saveBody(sb, g, body);
+  return err ? { error: err } : { body };
+}
+
+/** Removes the last thing added, if the guide still ends with it, and the compendium entry that came with it. */
+export async function undoLast(id: string, text: string, entryKeys: string[] = [], imageKey?: string): Promise<PlayResult> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Draft not found.' };
+  const tail = String(text).replace(/\s+$/, '');
+  const cur = g.body.replace(/\s+$/, '');
+  if (!tail || !cur.endsWith(tail)) return { error: 'The guide changed since then, so undo is not possible. Edit it in the full editor.' };
+  const body = cur.slice(0, cur.length - tail.length).replace(/\s+$/, '') + '\n';
+  const images = { ...(g.images || {}) };
+  if (imageKey) delete images[imageKey];
+  const err = await saveBody(sb, g, body, images);
+  if (err) return { error: err };
+  for (const k of entryKeys) await sb.from('compendium_entries').delete().eq('game_id', g.game_id).eq('key', k).eq('created_by', user.id);
+  return { body, images };
+}
+
+async function sectionFor(sb: SupabaseClient, gameId: string, section: string): Promise<{ id: string; name: string; created: boolean } | string> {
+  if (/^[0-9a-f-]{36}$/i.test(section)) {
+    const { data } = await sb.from('compendium_sections').select('id,name').eq('id', section).eq('game_id', gameId).maybeSingle();
+    return data ? { ...data, created: false } : 'That compendium section no longer exists.';
+  }
+  const name = section.trim().slice(0, 80);
+  if (!name) return 'Pick or name a compendium section.';
+  const { data: same } = await sb.from('compendium_sections').select('id,name').eq('game_id', gameId).ilike('name', name).limit(1).maybeSingle();
+  if (same) return { ...same, created: false };
+  const { count } = await sb.from('compendium_sections').select('id', { count: 'exact', head: true }).eq('game_id', gameId);
+  const { data, error } = await sb.from('compendium_sections').insert({ game_id: gameId, name, position: count || 0 }).select('id,name').single();
+  return error ? error.message : { ...data, created: true };
+}
+
+/** Creates entries, reusing an existing one with the same name in the same section instead of duplicating it.
+ *  Returns one entry per item (in order) and the keys that were newly created (only those may be undone). */
+async function addEntries(sb: SupabaseClient, gameId: string, sectionId: string, items: NoteCollectible[]) {
+  const { data: taken } = await sb.from('compendium_entries').select('*').eq('game_id', gameId);
+  const used = new Set((taken || []).map((r) => r.key));
+  const same = new Map((taken || []).filter((r) => r.section_id === sectionId).map((r) => [r.name.trim().toLowerCase(), r]));
+  const toEntry = (e: Record<string, unknown>): NewEntry => ({ id: e.id as string, key: e.key as string, name: e.name as string, category: e.category as string, location: e.location as string, note: e.note as string, sectionId: e.section_id as string, unverified: !!e.unverified });
+  const plan: ({ reuse: NewEntry } | { row: Record<string, unknown> })[] = [];
+  const pending = new Map<string, Record<string, unknown>>();
+  for (const c of items) {
+    const n = c.name.trim().toLowerCase();
+    const hit = same.get(n);
+    if (hit) {
+      plan.push({ reuse: toEntry(hit) });
+      continue;
+    }
+    if (pending.has(n)) {
+      plan.push({ row: pending.get(n)! });
+      continue;
+    }
+    const base = slug(c.name).slice(0, 56) || 'entry';
+    let key = base;
+    for (let k = 2; used.has(key); k++) key = `${base}-${k}`;
+    used.add(key);
+    const row = { section_id: sectionId, game_id: gameId, key, name: c.name, category: '', location: c.location, note: c.note, unverified: c.unverified };
+    pending.set(n, row);
+    plan.push({ row });
+  }
+  const rows = [...pending.values()];
+  const created = new Map<string, NewEntry>();
+  if (rows.length) {
+    const { data, error } = await sb.from('compendium_entries').insert(rows).select('*');
+    if (error) return { error: error.message };
+    for (const e of data || []) created.set(e.key, toEntry(e));
+  }
+  const entries = plan.map((p) => ('reuse' in p ? p.reuse : created.get(p.row.key as string)!));
+  return { entries, createdKeys: [...created.keys()], newEntries: [...created.values()] };
+}
+
+/** Adds a compendium entry and the guide step that collects it. */
+export async function addCollectible(id: string, input: { section: string; name: string; location: string; note: string; unverified: boolean }): Promise<PlayResult & { added?: string; keys?: string[]; reused?: boolean }> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Draft not found.' };
+  const c: NoteCollectible = { ...parseCollectible(String(input.name || ''), !!input.unverified), location: String(input.location || '').trim().slice(0, 200), note: String(input.note || '').trim().slice(0, 300) };
+  if (!c.name) return { error: 'Name the collectible.' };
+  const sec = await sectionFor(sb, g.game_id, String(input.section || ''));
+  if (typeof sec === 'string') return { error: sec };
+  const r = await addEntries(sb, g.game_id, sec.id, [c]);
+  if (r.error) return { error: r.error };
+  const added = collectibleStep({ ...c, name: r.entries![0].name }, r.entries![0].key);
+  const body = joinBody(g.body, added);
+  const err = await saveBody(sb, g, body);
+  if (err) return { error: err };
+  revalidatePath(`/games/${g.game_id}/compendium`);
+  return { body, added, keys: r.createdKeys, entries: r.newEntries, reused: !r.createdKeys!.length, sections: sec.created ? [{ id: sec.id, name: sec.name }] : [] };
+}
+
+/** Adds an uploaded screenshot to the guide. */
+export async function addImage(id: string, key: string, path: string, caption: string): Promise<PlayResult & { added?: string }> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Draft not found.' };
+  if (!/^[\w-]{1,40}$/.test(key) || !path.startsWith(user.id + '/') || path.length > 200) return { error: 'Bad image.' };
+  const cap = String(caption || '').replace(/[\][()\n]/g, ' ').trim().slice(0, 140);
+  const added = `![${cap}](img:${key})`;
+  const images = { ...(g.images || {}), [key]: path };
+  const body = joinBody(g.body, added);
+  const err = await saveBody(sb, g, body, images);
+  return err ? { error: err } : { body, images, added };
+}
+
+/** Converts pasted shorthand notes and appends them; collectibles go into the chosen section. */
+export async function pasteNotes(id: string, notes: string, section: string): Promise<PlayResult & { added?: string; keys?: string[] }> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Draft not found.' };
+  const parsed = parseNotes(String(notes || '').slice(0, 60_000));
+  const items = parsed.lines.filter((l): l is { collectible: NoteCollectible } => typeof l !== 'string' && !!l.collectible.name).map((l) => l.collectible);
+  let entries: NewEntry[] = [];
+  let createdKeys: string[] = [];
+  let newEntries: NewEntry[] = [];
+  let sections: { id: string; name: string }[] = [];
+  if (items.length) {
+    const sec = await sectionFor(sb, g.game_id, String(section || 'Collectibles'));
+    if (typeof sec === 'string') return { error: sec };
+    const r = await addEntries(sb, g.game_id, sec.id, items);
+    if (r.error) return { error: r.error };
+    entries = r.entries!;
+    createdKeys = r.createdKeys!;
+    newEntries = r.newEntries!;
+    if (sec.created) sections = [{ id: sec.id, name: sec.name }];
+  }
+  let i = 0;
+  const added = parsed.lines
+    .map((l) => (typeof l === 'string' ? l : l.collectible.name ? collectibleStep(l.collectible, entries[i++].key) : ''))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  if (!added) return { error: 'Nothing to add.' };
+  const body = joinBody(g.body, added);
+  const err = await saveBody(sb, g, body);
+  if (err) return { error: err };
+  if (items.length) revalidatePath(`/games/${g.game_id}/compendium`);
+  return { body, added, keys: createdKeys, entries: newEntries, sections };
+}
+
+export async function renameDraft(id: string, title: string): Promise<PlayResult> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const t = String(title || '').trim().slice(0, 160);
+  if (t.length < 3) return { error: 'Use at least 3 characters.' };
+  const { error } = await sb.from('guides').update({ title: t }).eq('id', id).eq('author_id', user.id);
+  return error ? { error: error.message } : {};
+}
+
+/** Publishing makes the guide public; it starts at version 1 whatever happened while drafting. */
+export async function publishDraft(id: string): Promise<PlayResult> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Draft not found.' };
+  if (g.status !== 'draft') return { error: 'This guide is already published.' };
+  const { error } = await sb.from('guides').update({ status: 'published', version: 1 }).eq('id', id);
+  if (error) return { error: error.message };
+  revalidatePath('/');
+  revalidatePath(`/games/${g.game_id}`);
+  revalidatePath(`/games/${g.game_id}/compendium`);
+  return {};
+}

@@ -452,9 +452,14 @@ export default function GuideReader({
               </button>
             ) : null}
             {meta.isMine ? (
-              <Link className="btn sm" href={`/write?edit=${guide.id}`}>
-                Edit guide
-              </Link>
+              <>
+                <Link className="btn sm" href={`/play/${guide.id}`}>
+                  Play mode
+                </Link>
+                <Link className="btn sm" href={`/write?edit=${guide.id}`}>
+                  Edit guide
+                </Link>
+              </>
             ) : (
               <Link className="btn sm" href={`/write?fork=${guide.id}`}>
                 Suggest an edit
