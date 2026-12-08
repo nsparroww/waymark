@@ -1,3 +1,5 @@
+import { abs, bothNames, breadcrumbs, searchName, shortGame } from '@/lib/seo';
+import JsonLd from '@/components/JsonLd';
 import type { Metadata } from 'next';
 /* eslint-disable @next/next/no-img-element -- the map preview is a user upload or a site file */
 import Link from 'next/link';
@@ -15,7 +17,12 @@ export async function generateMetadata(props: PageProps<'/games/[id]'>): Promise
   const { id } = await props.params;
   const sb = await supabaseServer();
   const { data } = await sb.from('games').select('name').eq('id', id).maybeSingle();
-  return { title: data ? `${data.name} guides` : 'Game not found' };
+  if (!data) return { title: 'Game not found' };
+  return {
+    title: `${shortGame(data.name)} walkthrough, guides & collectibles map`,
+    description: `${bothNames(data.name)} guides written by players: 100% walkthroughs with checklists, every collectible location, and an interactive map. Track your progress as you play.`,
+    alternates: { canonical: `/games/${id}` },
+  };
 }
 
 export default async function GamePage(props: PageProps<'/games/[id]'>) {
@@ -40,6 +47,26 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
   const pct = total ? Math.round((comp.collected.length / total) * 100) : 0;
   return (
     <>
+      <JsonLd
+        data={[
+          {
+            '@type': 'VideoGame',
+            name: g.name,
+            ...(searchName(g.name) ? { alternateName: searchName(g.name) } : {}),
+            url: abs(`/games/${g.id}`),
+            ...(g.genre ? { genre: g.genre } : {}),
+            ...(g.release_year ? { datePublished: String(g.release_year) } : {}),
+            ...(g.platforms ? { gamePlatform: g.platforms.split(/,\s*/) } : {}),
+            ...(g.cover_url ? { image: abs(mediaUrl(g.cover_url)) } : {}),
+          },
+          breadcrumbs([
+            ['Games', '/games'],
+            [g.name, `/games/${g.id}`],
+          ]),
+        ]}
+      />
+      <div className={'gbanwrap' + (g.cover_url ? ' hasart' : '')}>
+      {g.cover_url ? <img className="gban-bg" src={mediaUrl(g.cover_url)} alt="" aria-hidden="true" /> : null}
       <section className="wrap gban">
         <Cover game={g} />
         <div>
@@ -92,6 +119,7 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
           </div>
         </div>
       </section>
+      </div>
 
       <section className="wrap hub">
         <form className="hub-search" action="/search" role="search">

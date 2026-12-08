@@ -1,3 +1,5 @@
+import { abs, bothNames, breadcrumbs, shortGame } from '@/lib/seo';
+import JsonLd from '@/components/JsonLd';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -29,8 +31,8 @@ export async function generateMetadata(props: PageProps<'/guides/[id]/m/[slug]'>
   if (!d || !m) return { title: 'Not found' };
   const steps = plain(m.body);
   return {
-    title: `${m.title} · ${d.game.name} walkthrough`,
-    description: (steps.length ? `${m.title} in ${d.game.name}, step by step: ${steps.slice(0, 3).join('; ')}${steps.length > 3 ? '…' : '.'}` : `${m.title} in ${d.game.name}.`).slice(0, 300),
+    title: `${m.title}: ${shortGame(d.game.name)} walkthrough`,
+    description: (steps.length ? `${m.title} in ${bothNames(d.game.name)}, step by step: ${steps.slice(0, 3).join('; ')}${steps.length > 3 ? '…' : '.'}` : `${m.title} in ${bothNames(d.game.name)}.`).slice(0, 300),
     alternates: { canonical: `/guides/${id}/m/${slug}` },
   };
 }
@@ -45,8 +47,24 @@ export default async function MissionPage(props: PageProps<'/guides/[id]/m/[slug
   const r = render({ id: d.g.id, game_id: d.g.game_id, title: d.g.title, body: m.body, pins: d.g.pins || [], images: d.g.images || {}, map: null }, comp.entries);
   const prev = d.list[i - 1],
     next = d.list[i + 1];
+  const howSteps = plain(m.body);
   return (
     <div className="wrap mission" style={{ paddingBlock: 20 }}>
+      <JsonLd
+        data={[
+          {
+            '@type': 'HowTo',
+            name: `${m.title} (${d.game.name})`,
+            url: abs(`/guides/${d.g.id}/m/${m.slug}`),
+            step: howSteps.slice(0, 100).map((t, n) => ({ '@type': 'HowToStep', position: n + 1, text: t })),
+          },
+          breadcrumbs([
+            [d.game.name, `/games/${d.game.id}`],
+            [d.g.title, `/guides/${d.g.id}`],
+            [m.title, `/guides/${d.g.id}/m/${m.slug}`],
+          ]),
+        ]}
+      />
       <div className="crumb">
         <Link href={`/games/${d.game.id}`}>{d.game.name}</Link> / <Link href={`/guides/${d.g.id}`}>{d.g.title}</Link>
       </div>

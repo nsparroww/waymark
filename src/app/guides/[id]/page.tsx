@@ -1,3 +1,6 @@
+import { abs, bothNames, breadcrumbs, searchName } from '@/lib/seo';
+import JsonLd from '@/components/JsonLd';
+import { TYPES } from '@/lib/format';
 import { missions } from '@/lib/missions';
 import { toGameMap } from '@/lib/gamemap';
 import Link from 'next/link';
@@ -14,8 +17,18 @@ export async function generateMetadata(props: PageProps<'/guides/[id]'>): Promis
   const { id } = await props.params;
   if (!isUuid(id)) return { title: 'Guide not found' };
   const sb = await supabaseServer();
-  const { data } = await sb.from('guides').select('title,summary').eq('id', id).maybeSingle();
-  return data ? { title: data.title, description: data.summary || undefined } : { title: 'Guide not found' };
+  const { data } = await sb.from('guides').select('title,summary,type,check_count,section_count,pin_count,game:games(name)').eq('id', id).maybeSingle();
+  if (!data) return { title: 'Guide not found' };
+  const game = (data.game as unknown as { name: string } | null)?.name || '';
+  const s = game ? searchName(game) : null;
+  // "Grand Theft Auto VI 100% walkthrough" → "GTA 6 100% walkthrough", the way people search
+  const title = s && data.title.includes(game) ? data.title.replace(game, s) : data.title;
+  const facts = [`${data.check_count} steps`, data.section_count > 1 ? `${data.section_count} missions` : '', data.pin_count ? 'map pins' : ''].filter(Boolean).join(', ');
+  return {
+    title: `${title}: checklist & map`,
+    description: (data.summary || `${TYPES[data.type as GuideType]?.label || 'Full'} guide for ${game ? bothNames(game) : 'this game'}, step by step (${facts}). Tick steps as you play and pick up where you left off.`).slice(0, 300),
+    alternates: { canonical: `/guides/${id}` },
+  };
 }
 
 export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
@@ -45,6 +58,30 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
   const doc: GuideDoc = { id: g.id, game_id: g.game_id, title: g.title, body: g.body, pins: g.pins || [], images: g.images || {}, map: g.map };
   return (
     <>
+      {g.status === 'published' ? (
+        <JsonLd
+          data={[
+            {
+              '@type': 'Article',
+              headline: g.title,
+              ...(g.summary ? { description: g.summary } : {}),
+              url: abs(`/guides/${g.id}`),
+              datePublished: g.created_at,
+              dateModified: g.updated_at,
+              image: abs(`/guides/${g.id}/opengraph-image`),
+              author: (g.author as unknown as { username: string } | null)
+                ? { '@type': 'Person', name: author, url: abs(`/u/${encodeURIComponent(author)}`) }
+                : { '@type': 'Person', name: author },
+              publisher: { '@type': 'Organization', name: 'Waymark', url: abs('/') },
+              about: { '@type': 'VideoGame', name: game.name, url: abs(`/games/${game.id}`) },
+            },
+            breadcrumbs([
+              [game.name, `/games/${game.id}`],
+              [g.title, `/guides/${g.id}`],
+            ]),
+          ]}
+        />
+      ) : null}
       {g.status === 'draft' ? (
         <div className="draftbar">
           <div className="wrap">

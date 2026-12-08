@@ -1,3 +1,4 @@
+import { bothNames, shortGame } from '@/lib/seo';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -9,7 +10,12 @@ export async function generateMetadata(props: PageProps<'/games/[id]/map'>): Pro
   const { id } = await props.params;
   const sb = await supabaseServer();
   const { data } = await sb.from('games').select('name').eq('id', id).maybeSingle();
-  return { title: data ? `${data.name} interactive map` : 'Map' };
+  if (!data) return { title: 'Map' };
+  return {
+    title: `${shortGame(data.name)} interactive map: collectibles & locations`,
+    description: `Interactive map of ${bothNames(data.name)} with every collectible and location players have pinned. Tick off what you have found.`,
+    alternates: { canonical: `/games/${id}/map` },
+  };
 }
 
 export default async function GameMapPage(props: PageProps<'/games/[id]/map'>) {

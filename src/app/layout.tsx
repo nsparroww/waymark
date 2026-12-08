@@ -1,3 +1,4 @@
+import ThemeSwitch, { THEME_BOOT } from '@/components/ThemeSwitch';
 import ScrollJump from '@/components/ScrollJump';
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
@@ -15,11 +16,21 @@ const mono = JetBrains_Mono({ subsets: ['latin'], weight: ['500', '700'], variab
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
   openGraph: { siteName: 'Waymark', type: 'website' },
+  // opened from the home screen on iPhone: full screen, with the app's name under the icon
+  appleWebApp: { capable: true, title: 'Waymark', statusBarStyle: 'default' },
   twitter: { card: 'summary_large_image' },
   title: { default: 'Waymark Guides', template: '%s · Waymark' },
   description: 'Walkthroughs written by players: 100% routes with maps and checklists, lore guides that separate canon from theory, and speedrun routes with a splits timer.',
 };
-export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  // the phone's status bar takes the page colour, light or dark
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
+    { media: '(prefers-color-scheme: dark)', color: '#0e1419' },
+  ],
+};
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const { sb, user, profile } = await currentUser();
@@ -30,7 +41,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const follow = user ? (await followUpdates(sb, user.id)).updates.length : 0;
   const badge = inbox + follow;
   return (
-    <html lang="en" className={`${display.variable} ${body.variable} ${mono.variable}`}>
+    // a saved theme is set on <html> before React loads, hence suppressHydrationWarning
+    <html lang="en" className={`${display.variable} ${body.variable} ${mono.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+      </head>
       <body>
         <header className="top">
           <div className="wrap">
@@ -87,6 +102,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <div>
               <Link href="/games">Games</Link> · <Link href="/requests">Game requests</Link> · Covers: publisher box art, via Wikipedia.
             </div>
+            <ThemeSwitch />
           </div>
         </footer>
       </body>

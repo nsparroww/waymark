@@ -1,3 +1,5 @@
+import { bothNames, breadcrumbs, shortGame } from '@/lib/seo';
+import JsonLd from '@/components/JsonLd';
 import BackToGuide from './BackToGuide';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -15,8 +17,8 @@ export async function generateMetadata(props: PageProps<'/games/[id]/compendium/
   ]);
   if (!g || !e) return { title: 'Not found' };
   return {
-    title: `${e.name} location · ${g.name}`,
-    description: `Where to find ${e.name} in ${g.name}${e.location ? `: ${e.location}` : ''}.${e.note ? ' ' + e.note : ''}`.slice(0, 300),
+    title: `${e.name} location in ${shortGame(g.name)}`,
+    description: `Where to find ${e.name} in ${bothNames(g.name)}${e.location ? `: ${e.location}` : ''}.${e.note ? ' ' + e.note : ''}`.slice(0, 300),
     alternates: { canonical: `/games/${id}/compendium/${key}` },
   };
 }
@@ -45,6 +47,15 @@ export default async function Page(props: PageProps<'/games/[id]/compendium/[key
         <Link href={`/games/${game.id}`}>{game.name}</Link> / <Link href={`/games/${game.id}/compendium?section=${sec.id}`}>{sec.name}</Link>
         {entry.category ? ` / ${entry.category}` : ''}
       </div>
+      <JsonLd
+        data={[
+          breadcrumbs([
+            [game.name, `/games/${game.id}`],
+            [sec.name, `/games/${game.id}/compendium?section=${sec.id}`],
+            [entry.name, `/games/${game.id}/compendium/${entry.key}`],
+          ]),
+        ]}
+      />
       <EntryPage
         game={game}
         data={comp}

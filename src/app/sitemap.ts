@@ -22,6 +22,13 @@ async function full(): Promise<MetadataRoute.Sitemap> {
     db.from('compendium_entries').select('key,game_id,created_at').limit(20000),
     db.from('game_maps').select('game_id').limit(5000),
   ]);
+  // one checklist page per category and sub-category: "all 53 guns" searches
+  const { data: cats } = await db.from('compendium_entries').select('game_id,section_id,category').limit(20000);
+  const lists = new Set<string>();
+  for (const c of cats || []) {
+    lists.add(`/games/${c.game_id}/checklist?section=${c.section_id}`);
+    if (c.category?.trim()) lists.add(`/games/${c.game_id}/checklist?section=${c.section_id}&sub=${encodeURIComponent(c.category.trim())}`);
+  }
   const url = (p: string, lastModified?: string, priority?: number): MetadataRoute.Sitemap[number] => ({ url: SITE + p, ...(lastModified ? { lastModified } : {}), ...(priority ? { priority } : {}) });
   const withMap = new Set((maps || []).map((m) => m.game_id));
   const withEntries = new Set((entries || []).map((e) => e.game_id));
@@ -40,5 +47,7 @@ async function full(): Promise<MetadataRoute.Sitemap> {
   }
   for (const e of entries || []) out.push(url(`/games/${e.game_id}/compendium/${e.key}`, e.created_at, 0.6));
   for (const a of authors) out.push(url(`/u/${encodeURIComponent(a)}`, undefined, 0.4));
+  // Next writes <loc> as given, so the "&" between query parts must be escaped for XML
+  for (const l of lists) out.push(url(l.replace(/&/g, '&amp;'), undefined, 0.5));
   return out.slice(0, 50000);
 }

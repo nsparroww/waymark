@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- pictures are user uploads served straight from Supabase storage */
 // One compendium entry on its own page: picture, details, where it is on the map, the guide steps
 // that log it, and the rest of its category.
+import ShareButton from '@/components/ShareButton';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
@@ -48,18 +49,6 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
     }
   }
 
-  async function share() {
-    const url = location.href.split('#')[0];
-    try {
-      if (navigator.share) await navigator.share({ title: `${e.name} · ${game.name}`, url });
-      else {
-        await navigator.clipboard.writeText(url);
-        setMsg('Link copied');
-      }
-    } catch {
-      /* closed the share sheet */
-    }
-  }
 
   return (
     <div className="wrap entpage" style={{ ['--c' as string]: sec.color }}>
@@ -125,9 +114,7 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
           <button type="button" className={`btn ${on ? '' : 'pri'}`} aria-pressed={on} onClick={toggle}>
             {on ? 'Collected: undo' : userId ? 'Mark collected' : 'Sign in to track'}
           </button>
-          <button type="button" className="btn" onClick={share}>
-            Share
-          </button>
+          <ShareButton title={`${e.name} location · ${game.name}`} path={`/games/${game.id}/compendium/${e.key}`} />
           {e.mine && userId ? (
             <button type="button" className="btn" onClick={() => setEditing({ ...e })}>
               Edit

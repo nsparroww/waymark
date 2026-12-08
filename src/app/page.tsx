@@ -1,10 +1,11 @@
+/* eslint-disable @next/next/no-img-element -- cover art from the games table, sized by CSS */
 import { continueReading } from '@/lib/hub';
 import Link from 'next/link';
 import { currentUser } from '@/lib/supabase/server';
 import { listGuides, myProgress } from '@/lib/queries';
 import { bySeries, GameCard, GuideRow, SortSeg, TypeBadge, TypeChips } from '@/components/bits';
-import { HOLLOW, pinG } from '@/lib/art';
-import type { Game, GuideDoc } from '@/lib/types';
+import { mediaUrl } from '@/lib/media';
+import type { Game } from '@/lib/types';
 
 export default async function Home(props: PageProps<'/'>) {
   const sp = await props.searchParams;
@@ -25,14 +26,20 @@ export default async function Home(props: PageProps<'/'>) {
   for (const r of counts || []) perGame.set(r.game_id, (perGame.get(r.game_id) || 0) + 1);
   const allGames = (gameRows || []) as Game[];
   const games = [...allGames].sort((a, b) => (perGame.get(b.id) || 0) - (perGame.get(a.id) || 0) || a.name.localeCompare(b.name)).slice(0, 24);
-  const shelves = bySeries(allGames, true);
+  // series rows: those with guides first, and in each row the games with guides first
+  const guidesIn = (list: Game[]) => list.reduce((n, g) => n + (perGame.get(g.id) || 0), 0);
+  const shelves = bySeries(allGames, true)
+    .map((sh) => ({ ...sh, games: [...sh.games].sort((a, b) => (perGame.get(b.id) ? 1 : 0) - (perGame.get(a.id) ? 1 : 0)) }))
+    .sort((a, b) => guidesIn(b.games) - guidesIn(a.games));
+  const withGuides = allGames.filter((g) => perGame.get(g.id)).sort((a, b) => (perGame.get(b.id) || 0) - (perGame.get(a.id) || 0));
+  const totalGuides = counts?.length || 0;
 
   // Continue where you left off
   const cont = await continueReading(sb, user?.id, prog);
 
-  const feat = guides.find((g) => g.pin_count > 0) || guides[0];
-  const { data: featDoc } = feat ? await sb.from('guides').select('pins,map').eq('id', feat.id).single() : { data: null };
-  const featPins = (featDoc?.pins || []) as GuideDoc['pins'];
+  // the featured guide: the most helpful one with real content in it
+  const feat = q || type ? null : [...guides].sort((a, b) => b.like_count - a.like_count || b.check_count - a.check_count)[0] || null;
+  const featArt = feat?.game?.cover_url ? mediaUrl(feat.game.cover_url) : '';
 
   return (
     <>
@@ -63,30 +70,53 @@ export default async function Home(props: PageProps<'/'>) {
         </section>
       ) : null}
 
-      {feat && !q && featDoc?.map ? (
-        <section className="feature">
-          <svg viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true" dangerouslySetInnerHTML={{ __html: HOLLOW + featPins.map((p) => pinG(p, 640, 1.15)).join('') }} />
-          <div className="fcard">
-            <TypeBadge type={feat.type} />{' '}
-            <span className="mute" style={{ fontSize: 14.5 }}>
-              Featured guide
-            </span>
-            <h2>{feat.title}</h2>
-            <p>{feat.summary}</p>
-            <div className="stats">
-              <span>
-                <b>{feat.check_count}</b> checks
-              </span>
-              <span>
-                <b>{feat.pin_count}</b> map pins
-              </span>
-              <span>
-                <b>{feat.like_count}</b> found it helpful
-              </span>
+      {feat ? (
+        <section className="wrap">
+          <Link className="hero" href={`/guides/${feat.id}`}>
+            {featArt ? <img className="hero-bg" src={featArt} alt="" aria-hidden="true" /> : null}
+            <div className="hero-in">
+              {featArt ? <img className="hero-box" src={featArt} alt={`${feat.game?.name} cover`} /> : null}
+              <div className="hero-t">
+                <span className="hero-k">
+                  <TypeBadge type={feat.type} /> Featured guide{feat.game ? ` · ${feat.game.name}` : ''}
+                </span>
+                <h2>{feat.title}</h2>
+                {feat.summary ? <p>{feat.summary}</p> : null}
+                <div className="hero-stats">
+                  <span>
+                    <b>{feat.check_count}</b> steps
+                  </span>
+                  {feat.section_count > 1 ? (
+                    <span>
+                      <b>{feat.section_count}</b> missions
+                    </span>
+                  ) : null}
+                  {feat.like_count ? (
+                    <span>
+                      <b>{feat.like_count}</b> found it helpful
+                    </span>
+                  ) : null}
+                  <span>by {feat.author?.username || feat.author_name || 'a player'}</span>
+                </div>
+                <span className="btn pri">Open the guide →</span>
+              </div>
             </div>
-            <Link className="btn pri" href={`/guides/${feat.id}`}>
-              Open the guide
-            </Link>
+          </Link>
+        </section>
+      ) : null}
+
+      {!q && withGuides.length ? (
+        <section className="wrap sec">
+          <div className="sechead">
+            <h2>Games with guides</h2>
+            <span className="mute small">
+              {totalGuides} guide{totalGuides === 1 ? '' : 's'} so far
+            </span>
+          </div>
+          <div className="rowscroll">
+            {withGuides.map((g) => (
+              <GameCard key={g.id} game={g} count={perGame.get(g.id) || 0} />
+            ))}
           </div>
         </section>
       ) : null}

@@ -1,11 +1,22 @@
+import { bothNames, shortGame } from '@/lib/seo';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { currentUser } from '@/lib/supabase/server';
+import { currentUser, supabaseServer } from '@/lib/supabase/server';
 import { loadCompendium } from '@/lib/compendium';
 import CompendiumClient from './CompendiumClient';
 
-export const metadata: Metadata = { title: 'Compendium' };
+export async function generateMetadata(props: PageProps<'/games/[id]/compendium'>): Promise<Metadata> {
+  const { id } = await props.params;
+  const sb = await supabaseServer();
+  const { data } = await sb.from('games').select('name').eq('id', id).maybeSingle();
+  if (!data) return { title: 'Compendium' };
+  return {
+    title: `${shortGame(data.name)} collectibles: all locations`,
+    description: `Every collectible in ${bothNames(data.name)}: weapons, vehicles, hidden items and more, with where to find each one and an interactive map.`,
+    alternates: { canonical: `/games/${id}/compendium` },
+  };
+}
 
 export default async function CompendiumPage(props: PageProps<'/games/[id]/compendium'>) {
   const { id } = await props.params;

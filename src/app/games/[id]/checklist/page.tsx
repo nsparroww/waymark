@@ -1,3 +1,5 @@
+import { cleanTotals } from '@/lib/entries';
+import { bothNames, shortGame } from '@/lib/seo';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -13,10 +15,19 @@ export async function generateMetadata(props: PageProps<'/games/[id]/checklist'>
   const sb = await supabaseServer();
   const [{ data: g }, { data: s }] = await Promise.all([
     sb.from('games').select('name').eq('id', id).maybeSingle(),
-    str(sp.section) ? sb.from('compendium_sections').select('name').eq('id', str(sp.section)).maybeSingle() : Promise.resolve({ data: null }),
+    str(sp.section) ? sb.from('compendium_sections').select('*').eq('id', str(sp.section)).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   const what = str(sp.sub) || s?.name;
-  return { title: g ? `${what ? `All ${what}` : 'Checklists'} · ${g.name}` : 'Checklist' };
+  // "all 53 Guns" when the author set a total
+  const totals = cleanTotals(s?.totals);
+  const n = s ? (str(sp.sub) ? totals[str(sp.sub)] : totals['']) : undefined;
+  if (!g) return { title: 'Checklist' };
+  return {
+    title: what ? `${shortGame(g.name)}: all ${n ? n + ' ' : ''}${what} locations` : `${shortGame(g.name)} collectibles checklists`,
+    description: what
+      ? `${n ? `All ${n} ${what}` : `Every ${what}`} in ${bothNames(g.name)}, numbered, with where to find each one and a map. Tick them off as you go.`
+      : `Printable checklists for every collectible in ${bothNames(g.name)}, with locations.`,
+  };
 }
 
 export default async function ChecklistPage(props: PageProps<'/games/[id]/checklist'>) {
