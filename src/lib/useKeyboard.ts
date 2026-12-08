@@ -16,6 +16,7 @@ export function useKeyboard() {
     const touch = window.matchMedia('(pointer: coarse)').matches;
     let raf = 0;
     let typing = false;
+    let touchedAt = 0; // last time the user touched or typed: a keyboard only opens on their gesture
     const sync = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
@@ -35,6 +36,8 @@ export function useKeyboard() {
     const onIn = (e: FocusEvent) => {
       const el = e.target as Element;
       if (!touch || !el?.matches?.(TEXT)) return;
+      // focus set by code after a save (no touch just before) brings no keyboard on iOS
+      if (Date.now() - touchedAt > 1000) return;
       typing = true;
       sync();
       reveal(el);
@@ -42,21 +45,33 @@ export function useKeyboard() {
     const onOut = () => {
       // focus may be moving to the next field: check once it has landed
       setTimeout(() => {
-        typing = touch && !!document.activeElement?.matches?.(TEXT);
+        typing = typing && touch && !!document.activeElement?.matches?.(TEXT);
         sync();
       }, 120);
     };
+    const onDown = (e: Event) => {
+      touchedAt = Date.now();
+      // tapping anywhere that is not a field or a control closes the keyboard, as in native apps
+      const t = e.target as Element;
+      const a = document.activeElement as HTMLElement | null;
+      if (touch && a?.matches?.(TEXT) && !t?.closest?.('input,textarea,select,button,label,a,[contenteditable=true]')) a.blur();
+    };
+    const onKey = () => (touchedAt = Date.now());
     sync();
     vv?.addEventListener('resize', sync);
     vv?.addEventListener('scroll', sync);
     document.addEventListener('focusin', onIn);
     document.addEventListener('focusout', onOut);
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
     return () => {
       cancelAnimationFrame(raf);
       vv?.removeEventListener('resize', sync);
       vv?.removeEventListener('scroll', sync);
       document.removeEventListener('focusin', onIn);
       document.removeEventListener('focusout', onOut);
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
       root.classList.remove('kb-open');
       ['--vvh', '--vvt', '--kb'].forEach((v) => root.style.removeProperty(v));
     };

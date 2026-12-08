@@ -204,7 +204,8 @@ export default function PlayClient({
       }
     } finally {
       setBusy(false);
-      if (keepFocus) requestAnimationFrame(() => inputRef.current?.focus());
+      // on phones, refocusing after a save brings no keyboard but leaves the page in typing layout
+      if (keepFocus && !window.matchMedia('(pointer: coarse)').matches) requestAnimationFrame(() => inputRef.current?.focus());
     }
   }
 
