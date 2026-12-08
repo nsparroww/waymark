@@ -1,3 +1,4 @@
+import { itemsOnly } from '@/lib/trophies';
 import { cleanTotals } from '@/lib/entries';
 import { bothNames, shortGame } from '@/lib/seo';
 import type { Metadata } from 'next';
@@ -36,7 +37,7 @@ export default async function ChecklistPage(props: PageProps<'/games/[id]/checkl
   const { sb, user } = await currentUser();
   const { data: game } = await sb.from('games').select('id,name').eq('id', id).maybeSingle();
   if (!game) notFound();
-  const [comp, { data: gmap }] = await Promise.all([loadCompendium(sb, id, user?.id), sb.from('game_maps').select('game_id').eq('game_id', id).maybeSingle()]);
+  const [comp, { data: gmap }] = await Promise.all([loadCompendium(sb, id, user?.id).then(itemsOnly), sb.from('game_maps').select('game_id').eq('game_id', id).maybeSingle()]);
   const sec = comp.sections.find((s) => s.id === str(sp.section));
 
   if (!sec)

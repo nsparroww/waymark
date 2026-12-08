@@ -93,6 +93,7 @@ export function StepPanel({
   const [draft, setDraft] = useState('');
   const [fix, setFix] = useState('');
   const [showFix, setShowFix] = useState(false);
+  const [wording, setWording] = useState(text);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [sent, setSent] = useState(false);
@@ -139,7 +140,8 @@ export function StepPanel({
     e.preventDefault();
     setBusy(true);
     setErr('');
-    const m = await suggest(guideId, checkId, text, fix);
+    const w = wording.replace(/\s+/g, ' ').trim();
+    const m = await suggest(guideId, checkId, text, fix, w && w !== text.trim() ? w : null);
     setBusy(false);
     if (m) return setErr(m);
     setFix('');
@@ -231,12 +233,19 @@ export function StepPanel({
         ) : userId ? (
           showFix ? (
             <form className="cmtform stepfix" onSubmit={sendFix}>
-              <textarea rows={3} value={fix} onChange={(e) => setFix(e.target.value)} maxLength={1000} placeholder="What is wrong, and what should it say?" aria-label="Suggested correction" autoFocus />
+              <label className="fixlbl" htmlFor="fixwording">
+                How the step should read <span className="mute">(change what’s wrong)</span>
+              </label>
+              <textarea id="fixwording" rows={2} value={wording} onChange={(e) => setWording(e.target.value)} maxLength={500} autoFocus />
+              <label className="fixlbl" htmlFor="fixwhy">
+                Why <span className="mute">(optional)</span>
+              </label>
+              <textarea id="fixwhy" rows={2} value={fix} onChange={(e) => setFix(e.target.value)} maxLength={1000} placeholder="It’s behind the shop, not inside it" />
               <div className="cmtform-b">
                 <button type="button" className="btn" onClick={() => setShowFix(false)}>
                   Cancel
                 </button>
-                <button type="submit" className="btn pri" disabled={busy || !fix.trim()}>
+                <button type="submit" className="btn pri" disabled={busy || (!fix.trim() && wording.replace(/\s+/g, ' ').trim() === text.trim())}>
                   Send to the author
                 </button>
               </div>

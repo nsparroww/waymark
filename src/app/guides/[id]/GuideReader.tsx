@@ -7,6 +7,8 @@ import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { BOOKSM, fmtDate, render, TYPES } from '@/lib/format';
 import { toggleEntry, type CompData } from '@/lib/compendium';
+import { tipSite } from '@/lib/tips';
+import { GRADE_LABEL, localTrophyKey, sortTrophies, trophySection } from '@/lib/trophies';
 import { mountMap, type MapApi } from '@/lib/map-dom';
 import { mountSplits, type SplitApi } from '@/lib/splits-dom';
 import type { GuideDoc, GuideType } from '@/lib/types';
@@ -53,6 +55,7 @@ export default function GuideReader({
   published = true,
   gameMap,
   spoilerFree = false,
+  tipUrl = null,
 }: {
   guide: GuideDoc;
   meta: Meta;
@@ -65,6 +68,8 @@ export default function GuideReader({
   gameMap?: GameMap | null;
   /** author option: hide missions the reader has not reached yet */
   spoilerFree?: boolean;
+  /** the author's Ko-fi/PayPal… link */
+  tipUrl?: string | null;
 }) {
   const router = useRouter();
   const signedIn = initialProgress !== null;
@@ -272,7 +277,32 @@ export default function GuideReader({
     (key: string) => manual.has(key) || (comp.linked[key] || []).some((l) => (l.gid === guide.id ? done.has(l.cid) : doneElsewhere.has(l.gid + '|' + l.cid))),
     [manual, comp.linked, guide.id, done, doneElsewhere],
   );
-  const entryKeys = Object.keys(comp.entries);
+  // trophies: the game's trophy list, ticked here or by a linked step
+  const troSec = trophySection(comp);
+  const trophies = useMemo(() => (troSec ? sortTrophies(troSec.entries) : []), [troSec]);
+  const troKeys = useMemo(() => new Set(trophies.map((t) => t.key)), [trophies]);
+  const [localTro, setLocalTro] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage, read after hydration
+    if (!signedIn && trophies.length) setLocalTro(new Set(ls.get<string[]>(localTrophyKey(game.id), [])));
+  }, [signedIn, trophies.length, game.id]);
+  const hasTrophy = useCallback((key: string) => hasEntry(key) || localTro.has(key), [hasEntry, localTro]);
+  const troCount = trophies.filter((t) => hasTrophy(t.key)).length;
+  const troTotal = troSec?.totals[''] || trophies.length;
+  const [troOpen, setTroOpen] = useState(false);
+  const [troShow, setTroShow] = useState<Set<string>>(() => new Set());
+  async function toggleTrophy(key: string) {
+    if (signedIn) return toggleDlgEntry(key);
+    const on = !hasTrophy(key);
+    const here = (comp.linked[key] || []).filter((l) => l.gid === guide.id).map((l) => l.cid);
+    if (here.length) await persist(here, on);
+    const n = new Set(localTro);
+    if (on && !here.length) n.add(key);
+    if (!on) n.delete(key);
+    setLocalTro(n);
+    ls.set(localTrophyKey(game.id), [...n]);
+  }
+  const entryKeys = Object.keys(comp.entries).filter((k) => !troKeys.has(k));
   const compCount = signedIn ? entryKeys.filter(hasEntry).length : 0;
 
   const pinFound = useCallback(
@@ -467,7 +497,11 @@ export default function GuideReader({
       persist([id], c.checked);
       if (c.checked) checkSkipped(id);
       const ents = r.checkEntries[id];
-      if (c.checked && ents?.length) toast('Logged in the compendium: ' + ents.map((k) => comp.entries[k]?.name || k).join(', '));
+      if (c.checked && ents?.length) {
+        const tro = ents.filter((k) => troKeys.has(k));
+        const rest = ents.filter((k) => !troKeys.has(k));
+        toast([tro.length ? '🏆 Trophy: ' + tro.map((k) => comp.entries[k]?.name || k).join(', ') : '', rest.length ? 'Logged in the compendium: ' + rest.map((k) => comp.entries[k]?.name || k).join(', ') : ''].filter(Boolean).join(' · '));
+      }
       if (c.checked && ls.get('wm:follow', true)) setTimeout(() => goNext(), 250);
     };
     const onClick = (e: MouseEvent) => {
@@ -517,7 +551,7 @@ export default function GuideReader({
       doc.removeEventListener('click', onClick);
       doc.removeEventListener('keydown', onKey);
     };
-  }, [persist, r.checkEntries, r.checkText, comp.entries, toast, goNext, checkSkipped, stepPins, router, game.id, guide.id]);
+  }, [persist, r.checkEntries, r.checkText, comp.entries, toast, goNext, checkSkipped, stepPins, router, game.id, guide.id, troKeys]);
 
   // --- map
   useEffect(() => {
@@ -777,6 +811,9 @@ export default function GuideReader({
               {spoil ? 'Hide spoilers' : 'Show all spoilers'}
             </button>
             {published ? <ShareButton className="btn sm" title={guide.title} path={`/guides/${guide.id}`} /> : null}
+            {published && doneCount > 0 ? (
+              <ShareButton className="btn sm" label="Share my progress" title={pct >= 100 ? `I finished ${guide.title} 100%` : `I’m ${pct}% through ${guide.title}`} path={`/guides/${guide.id}?p=${pct}${troCount ? `&t=${troCount}` : ''}`} />
+            ) : null}
             {published ? <EmbedButton className="btn sm" path={`/embed/guide/${guide.id}`} height={240} what={guide.title} /> : null}
             {r.checks.length ? (
               <button type="button" className="btn sm" onClick={clearTicks}>
@@ -799,6 +836,11 @@ export default function GuideReader({
                 </button>
               ) : null
             )}
+            {trophies.length ? (
+              <button type="button" className="btn sm" onClick={() => setTroOpen(true)}>
+                🏆 Trophies · {troCount}/{troTotal}
+              </button>
+            ) : null}
             {entryKeys.length ? (
               <Link className="btn sm" href={`/games/${game.id}/compendium`}>
                 <span dangerouslySetInnerHTML={{ __html: BOOKSM }} /> Compendium{signedIn ? ` ${compCount}/${entryKeys.length}` : ''}
@@ -868,6 +910,16 @@ export default function GuideReader({
               {likeLabel}
             </button>
           </div>
+          {tipUrl && !meta.isMine ? (
+            <div className="endtip">
+              <span>
+                <b>Did this guide save you time?</b> {meta.author} writes it for free.
+              </span>
+              <a className="btn pri" href={tipUrl} target="_blank" rel="noopener noreferrer nofollow">
+                ☕ Support {meta.author} on {tipSite(tipUrl)}
+              </a>
+            </div>
+          ) : null}
         </article>
         {hasMap ? (
           <aside className={`mapside ${sheet === 'map' ? 'open' : ''}`} aria-label="Map">
@@ -922,6 +974,11 @@ export default function GuideReader({
         {hasMap ? (
           <button type="button" onClick={() => setSheet('map')}>
             Map
+          </button>
+        ) : null}
+        {trophies.length ? (
+          <button type="button" onClick={() => setTroOpen(true)} aria-label={`Trophies, ${troCount} of ${troTotal}`}>
+            🏆 {troCount}/{troTotal}
           </button>
         ) : null}
         <button type="button" onClick={() => setSpoil(!spoil)}>
@@ -1045,6 +1102,69 @@ export default function GuideReader({
                   );
                 })}
             </ul>
+          </div>
+        </div>
+      ) : null}
+      {troOpen ? (
+        <div className="edmodal" role="dialog" aria-modal="true" aria-label="Trophies" onClick={(e) => e.target === e.currentTarget && setTroOpen(false)}>
+          <div className="edbox steppanel trosheet">
+            <div className="sheet-h">
+              <b>
+                🏆 Trophies · {troCount}/{troTotal}
+              </b>
+              <button type="button" className="x" onClick={() => setTroOpen(false)} aria-label="Close">
+                ×
+              </button>
+            </div>
+            <ul className="tlist">
+              {trophies.map((t) => {
+                const on = hasTrophy(t.key);
+                const hide = t.secret && !on && !troShow.has(t.key);
+                const here = (comp.linked[t.key] || []).find((l) => l.gid === guide.id);
+                return (
+                  <li key={t.key} className={`trow${on ? ' on' : ''}`}>
+                    <label className="tcheck">
+                      <input type="checkbox" checked={on} onChange={() => toggleTrophy(t.key)} aria-label={`${hide ? 'Hidden trophy' : t.name}: earned`} />
+                    </label>
+                    <span className={`tgrade ${t.grade || 'bronze'}`} title={GRADE_LABEL[t.grade || 'bronze']}>
+                      🏆
+                    </span>
+                    <div className="tbody">
+                      {hide ? (
+                        <button type="button" className="tsecret" onClick={() => setTroShow(new Set(troShow).add(t.key))}>
+                          <b>Hidden trophy</b>
+                          <span>Tap to show it (story spoiler)</span>
+                        </button>
+                      ) : (
+                        <>
+                          <b className="tname">
+                            {t.name}
+                            {t.missable ? <em className="tmiss">⚠ Missable</em> : null}
+                          </b>
+                          {t.note ? <span className="tdesc">{t.note}</span> : null}
+                          {t.location ? <span className="ttip">💡 {t.location}</span> : null}
+                          {here ? (
+                            <button
+                              type="button"
+                              className="linkbtn tsteps"
+                              onClick={() => {
+                                setTroOpen(false);
+                                setTimeout(() => jumpTo(here.cid), 50);
+                              }}
+                            >
+                              Go to the step: {here.text}
+                            </button>
+                          ) : null}
+                        </>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <Link className="small" href={`/games/${game.id}/trophies`}>
+              Open the full trophy list
+            </Link>
           </div>
         </div>
       ) : null}

@@ -62,6 +62,10 @@ export type EntryInfo = {
   image?: string | null;
   /** extra facts: style, era, price… */
   details?: Detail[];
+  /** trophies only (migration 1500) */
+  grade?: Grade | null;
+  missable?: boolean;
+  secret?: boolean;
   /** hand-set collectible number */
   num?: number | null;
   /** "3/53" once the category or sub-category has a total */
@@ -72,3 +76,5 @@ export type EntryInfo = {
   by?: string | null;
 };
 export type Detail = { k: string; v: string };
+
+export type Grade = 'platinum' | 'gold' | 'silver' | 'bronze';

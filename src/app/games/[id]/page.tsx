@@ -1,3 +1,4 @@
+import { itemsOnly, trophySection } from '@/lib/trophies';
 import { abs, bothNames, breadcrumbs, searchName, shortGame } from '@/lib/seo';
 import JsonLd from '@/components/JsonLd';
 import type { Metadata } from 'next';
@@ -34,7 +35,10 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
   const { data } = await sb.from('games').select('*').eq('id', id).maybeSingle();
   if (!data) notFound();
   const g = data as Game;
-  const [all, prog, comp, { data: gmap }] = await Promise.all([listGuides(sb, { game: id, sort }), myProgress(sb, user?.id), loadCompendium(sb, id, user?.id), sb.from('game_maps').select('src').eq('game_id', id).maybeSingle()]);
+  const [all, prog, full, { data: gmap }] = await Promise.all([listGuides(sb, { game: id, sort }), myProgress(sb, user?.id), loadCompendium(sb, id, user?.id), sb.from('game_maps').select('src').eq('game_id', id).maybeSingle()]);
+  const comp = itemsOnly(full);
+  const tro = trophySection(full);
+  const troGot = tro ? tro.entries.filter((e) => full.collected.includes(e.key)).length : 0;
   const [cont, latest] = await Promise.all([continueReading(sb, user?.id, prog, { game: id, limit: 3 }), latestForGame(sb, id, comp.sections)]);
   const pinned = Object.values(comp.entries).filter((e) => e.x != null).length;
   const { data: drafts } = user
@@ -173,6 +177,16 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
               <h2>Interactive map</h2>
               <span className="small">{gmap ? `${pinned} location${pinned === 1 ? '' : 's'} pinned` : 'No map yet'}</span>
             </div>
+          </Link>
+          <Link className="hub-card hub-tro" href={`/games/${g.id}/trophies`}>
+            <h2>🏆 Trophies</h2>
+            <span className="small mute">
+              {tro?.entries.length
+                ? user
+                  ? `${troGot} of ${tro.totals[''] || tro.entries.length} earned`
+                  : `${tro.totals[''] || tro.entries.length} trophies, with how to get each one`
+                : 'No trophy list yet. Start it from your PlayStation trophy screen.'}
+            </span>
           </Link>
           <div className="hub-card">
             <h2>Latest additions</h2>

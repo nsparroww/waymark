@@ -1,4 +1,5 @@
 // Embed: one collectibles checklist ("all 53 Guns"), numbered, with locations. Ticks stay in the visitor's browser.
+import { itemsOnly } from '@/lib/trophies';
 import type { NextRequest } from 'next/server';
 import { anonDb } from '@/lib/site';
 import { esc } from '@/lib/format';
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<'/embed/checklist/
   const sb = anonDb();
   const { data: game } = await sb.from('games').select('id,name').eq('id', gameId).maybeSingle();
   if (!game) return notFoundEmbed();
-  const comp = await loadCompendium(sb, game.id);
+  const comp = itemsOnly(await loadCompendium(sb, game.id));
   const sec = comp.sections.find((s) => s.id === sp.get('section'));
   if (!sec) return notFoundEmbed();
   const sub = sp.get('sub') || '';

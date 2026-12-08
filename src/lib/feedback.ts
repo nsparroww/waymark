@@ -56,12 +56,14 @@ export async function deleteComment(id: string): Promise<string> {
   return count ? '' : 'Only the person who wrote it, or the guide’s author, can delete this.';
 }
 
-export async function suggest(guideId: string, checkId: string | null, stepText: string, body: string): Promise<string> {
-  const text = body.trim().slice(0, 1000);
+export async function suggest(guideId: string, checkId: string | null, stepText: string, body: string, proposed: string | null = null): Promise<string> {
+  const text = body.trim().slice(0, 1000) || (proposed ? 'Suggested new wording' : '');
   if (!text) return 'Say what is wrong and what it should say.';
-  const { error } = await supabaseBrowser()
-    .from('guide_suggestions')
-    .insert({ guide_id: guideId, check_id: checkId, step_text: stepText.slice(0, 500), body: text });
+  const row = { guide_id: guideId, check_id: checkId, step_text: stepText.slice(0, 500), body: text };
+  const sb = supabaseBrowser();
+  let { error } = await sb.from('guide_suggestions').insert(proposed ? { ...row, proposed: proposed.slice(0, 500) } : row);
+  // before migration 1500 there is no wording column: send the wording as the message
+  if (error && proposed && /proposed/.test(error.message)) ({ error } = await sb.from('guide_suggestions').insert({ ...row, body: `${text}\n\nShould read: ${proposed}`.slice(0, 1000) }));
   return error ? why(error.message) : '';
 }
 

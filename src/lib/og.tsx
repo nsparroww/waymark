@@ -55,6 +55,7 @@ export async function card({
   image,
   imageFit = 'cover',
   accent = '#ff5a1f',
+  progress,
 }: {
   kicker: string;
   title: string;
@@ -63,6 +64,8 @@ export async function card({
   image?: string;
   imageFit?: 'cover' | 'contain';
   accent?: string;
+  /** 0-100: a big progress bar (share-my-progress cards) */
+  progress?: number;
 }) {
   const t = clip(title, 90);
   return new ImageResponse(
@@ -89,6 +92,14 @@ export async function card({
           <div style={{ marginTop: 14, fontSize: t.length > 50 ? 58 : 72, fontWeight: 800, lineHeight: 1.05 }}>{t}</div>
           {sub ? <div style={{ marginTop: 18, fontSize: 30, color: '#b6c0ca', lineHeight: 1.3 }}>{clip(sub, 130)}</div> : null}
           <div style={{ flex: 1 }} />
+          {progress != null ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 22, marginBottom: 22 }}>
+              <div style={{ flex: 1, height: 30, borderRadius: 99, background: '#1f2830', display: 'flex' }}>
+                <div style={{ width: `${Math.max(3, progress)}%`, height: 30, borderRadius: 99, background: accent }} />
+              </div>
+              <div style={{ fontSize: 56, fontWeight: 800 }}>{`${progress}%`}</div>
+            </div>
+          ) : null}
           {stats.length ? (
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
               {stats.map((s) => (

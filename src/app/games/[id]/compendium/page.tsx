@@ -1,3 +1,4 @@
+import { itemsOnly } from '@/lib/trophies';
 import { bothNames, shortGame } from '@/lib/seo';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -24,7 +25,7 @@ export default async function CompendiumPage(props: PageProps<'/games/[id]/compe
   const { sb, user } = await currentUser();
   const { data: game } = await sb.from('games').select('id,name').eq('id', id).maybeSingle();
   if (!game) notFound();
-  const [comp, { data: gmap }] = await Promise.all([loadCompendium(sb, id, user?.id), sb.from('game_maps').select('*').eq('game_id', id).maybeSingle()]);
+  const [comp, { data: gmap }] = await Promise.all([loadCompendium(sb, id, user?.id).then(itemsOnly), sb.from('game_maps').select('*').eq('game_id', id).maybeSingle()]);
   const total = Object.keys(comp.entries).length,
     got = comp.collected.length,
     pc = total ? Math.round((got / total) * 100) : 0;

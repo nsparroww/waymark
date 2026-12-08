@@ -24,8 +24,13 @@ async function full(): Promise<MetadataRoute.Sitemap> {
   ]);
   // one checklist page per category and sub-category: "all 53 guns" searches
   const { data: cats } = await db.from('compendium_entries').select('game_id,section_id,category').limit(20000);
+  // trophy lists (an error before migration 1500 just means none)
+  const { data: tsecs } = await db.from('compendium_sections').select('id,game_id').eq('kind', 'trophies').limit(5000);
+  const troSecs = new Set((tsecs || []).map((t) => t.id as string));
+  const withTrophies = new Set((tsecs || []).map((t) => t.game_id as string));
   const lists = new Set<string>();
   for (const c of cats || []) {
+    if (troSecs.has(c.section_id)) continue;
     lists.add(`/games/${c.game_id}/checklist?section=${c.section_id}`);
     if (c.category?.trim()) lists.add(`/games/${c.game_id}/checklist?section=${c.section_id}&sub=${encodeURIComponent(c.category.trim())}`);
   }
@@ -38,6 +43,7 @@ async function full(): Promise<MetadataRoute.Sitemap> {
     out.push(url(`/games/${g.id}`, undefined, 0.8));
     if (withEntries.has(g.id)) out.push(url(`/games/${g.id}/compendium`, undefined, 0.6), url(`/games/${g.id}/checklist`, undefined, 0.6));
     if (withMap.has(g.id)) out.push(url(`/games/${g.id}/map`, undefined, 0.6));
+    if (withTrophies.has(g.id)) out.push(url(`/games/${g.id}/trophies`, undefined, 0.7));
   }
   for (const g of guides || []) {
     out.push(url(`/guides/${g.id}`, g.updated_at, 0.9));

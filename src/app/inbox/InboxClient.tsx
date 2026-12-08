@@ -6,9 +6,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { ago } from '@/lib/feedback';
+import { applySuggestion } from './actions';
 
 type Status = 'open' | 'done' | 'dismissed';
-export type Suggestion = { id: string; guide_id: string; check_id: string | null; step_text: string; body: string; status: Status; created_at: string; username: string; title: string };
+export type Suggestion = { id: string; guide_id: string; check_id: string | null; step_text: string; body: string; proposed?: string | null; status: Status; created_at: string; username: string; title: string };
 export type RecentComment = { id: string; guide_id: string; check_id: string; body: string; created_at: string; username: string; title: string };
 export type Sent = { id: string; guide_id: string; check_id: string | null; step_text: string; body: string; status: Status; created_at: string; title: string };
 
@@ -21,6 +22,17 @@ export default function InboxClient({ suggestions, comments, sent, hasGuides }: 
   const [err, setErr] = useState('');
   const open = list.filter((s) => s.status === 'open');
   const closed = list.filter((s) => s.status !== 'open');
+
+  const [applying, setApplying] = useState('');
+  async function apply(s: Suggestion) {
+    setErr('');
+    setApplying(s.id);
+    const r = await applySuggestion(s.id);
+    setApplying('');
+    if (r.error) return setErr(r.error);
+    setList((l) => l.map((x) => (x.id === s.id ? { ...x, status: 'done' } : x)));
+    router.refresh();
+  }
 
   async function resolve(s: Suggestion, status: Status) {
     setErr('');
@@ -44,10 +56,21 @@ export default function InboxClient({ suggestions, comments, sent, hasGuides }: 
       </div>
       {s.step_text ? <blockquote className="stepq">{s.step_text}</blockquote> : null}
       <p className="inb-b">{s.body}</p>
+      {s.proposed ? (
+        <div className="inb-new">
+          <small>Suggested wording</small>
+          <span>{s.proposed}</span>
+        </div>
+      ) : null}
       <div className="inb-a">
         {s.status === 'open' ? (
           <>
-            <Link className="btn sm pri" href={`/play/${s.guide_id}`}>
+            {s.proposed && s.check_id ? (
+              <button type="button" className="btn sm pri" disabled={applying === s.id} onClick={() => apply(s)} title="Replace the step with this wording. Readers keep their ticks.">
+                {applying === s.id ? 'Applying…' : '✓ Apply to my guide'}
+              </button>
+            ) : null}
+            <Link className={'btn sm' + (s.proposed ? '' : ' pri')} href={`/play/${s.guide_id}`}>
               Fix in Play mode
             </Link>
             <button type="button" className="btn sm" onClick={() => resolve(s, 'done')}>

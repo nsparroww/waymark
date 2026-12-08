@@ -9,6 +9,8 @@ import { notFound } from 'next/navigation';
 import { currentUser, supabaseServer } from '@/lib/supabase/server';
 import { loadCompendium } from '@/lib/compendium';
 import GuideReader from './GuideReader';
+import PostUpdate from '@/components/PostUpdate';
+import { fmtDate, withinDays } from '@/lib/format';
 import type { GuideDoc, GuideType } from '@/lib/types';
 
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
@@ -16,6 +18,9 @@ const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 export async function generateMetadata(props: PageProps<'/guides/[id]'>): Promise<Metadata> {
   const { id } = await props.params;
   if (!isUuid(id)) return { title: 'Guide not found' };
+  const sp = await props.searchParams;
+  const num = (v: unknown) => (typeof v === 'string' && /^\d{1,3}$/.test(v) ? v : '');
+  const prog = num(sp.p) ? `p=${num(sp.p)}${num(sp.t) ? `&t=${num(sp.t)}` : ''}` : '';
   const sb = await supabaseServer();
   const { data } = await sb.from('guides').select('title,summary,type,check_count,section_count,pin_count,game:games(name)').eq('id', id).maybeSingle();
   if (!data) return { title: 'Guide not found' };
@@ -28,6 +33,8 @@ export async function generateMetadata(props: PageProps<'/guides/[id]'>): Promis
     title: `${title}: checklist & map`,
     description: (data.summary || `${TYPES[data.type as GuideType]?.label || 'Full'} guide for ${game ? bothNames(game) : 'this game'}, step by step (${facts}). Tick steps as you play and pick up where you left off.`).slice(0, 300),
     alternates: { canonical: `/guides/${id}` },
+    // a "share my progress" link (?p=40&t=12) previews as a progress card
+    ...(prog ? { openGraph: { images: [{ url: `/guides/${id}/card?${prog}`, width: 1200, height: 630 }] }, twitter: { card: 'summary_large_image', images: [`/guides/${id}/card?${prog}`] } } : {}),
   };
 }
 
@@ -41,12 +48,20 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
     .eq('id', id)
     .maybeSingle();
   if (!g) notFound();
-  const [comp, prog, vote, { data: gm }] = await Promise.all([
+  const mine = !!user && g.author_id === user.id;
+  const [comp, prog, vote, { data: gm }, { data: news }, fc] = await Promise.all([
     loadCompendium(sb, g.game_id, user?.id),
     user ? sb.from('guide_progress').select('check_id').eq('guide_id', id).eq('user_id', user.id) : Promise.resolve({ data: null }),
     user ? sb.from('guide_votes').select('guide_id').eq('guide_id', id).eq('user_id', user.id).maybeSingle() : Promise.resolve({ data: null }),
     sb.from('game_maps').select('*').eq('game_id', g.game_id).maybeSingle(),
+    // the author's latest "what's new" note (none before migration 1500)
+    sb.from('guide_updates').select('note,step_total,created_at').eq('guide_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    mine ? sb.rpc('follower_count', { p_author: g.author_id }) : Promise.resolve({ data: 0 }),
   ]);
+  // the author's tip link (none before migration 1500)
+  const { data: tp } = g.author_id ? await sb.from('profiles').select('tip_url').eq('id', g.author_id).maybeSingle() : { data: null };
+  const tipUrl = (tp?.tip_url as string | null) || null;
+  const freshNews = news && withinDays(news.created_at, 45) ? news : null;
   const author = (g.author as unknown as { username: string } | null)?.username || g.author_name || 'deleted user';
   const game = g.game as unknown as { id: string; name: string };
   const parts = missions(g.body);
@@ -88,16 +103,25 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
             <b>Draft.</b> Only you can see this guide. <Link href={`/play/${g.id}`}>Continue in Play mode</Link>
           </div>
         </div>
-      ) : user && g.author_id === user.id ? (
+      ) : mine ? (
         <div className="draftbar mine">
           <div className="wrap">
             <span>
               <b>Your guide.</b> Readers see changes as soon as you make them.
             </span>
-            <Link className="btn sm pri" href={`/play/${g.id}`}>
-              Continue in Play mode
-            </Link>
+            <span className="draftbar-b">
+              {g.status === 'published' ? <PostUpdate guideId={g.id} steps={g.check_count || 0} lastTotal={news ? news.step_total : null} followers={(fc.data as number) || 0} /> : null}
+              <Link className="btn sm pri" href={`/play/${g.id}`}>
+                Continue in Play mode
+              </Link>
+            </span>
           </div>
+        </div>
+      ) : null}
+      {freshNews ? (
+        <div className="wrap gnews" role="note">
+          <b>📣 What’s new</b> <span className="mute small">{fmtDate(freshNews.created_at)}</span>
+          <span>{freshNews.note}</span>
         </div>
       ) : null}
       <GuideReader
@@ -111,6 +135,7 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
       published={g.status === 'published'}
       gameMap={toGameMap(gm)}
       spoilerFree={!!g.spoiler_free}
+      tipUrl={g.status === 'published' ? tipUrl : null}
       />
       {g.status === 'published' && parts.length > 1 ? (
         <nav className="wrap mlinksbox" aria-label="Each part on its own page">

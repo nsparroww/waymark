@@ -7,6 +7,13 @@ import { fmtDate } from '@/lib/format';
 import FollowSeen from './FollowSeen';
 import InboxClient, { type Suggestion, type RecentComment, type Sent } from './InboxClient';
 
+// with the suggested wording (migration 1500), or without it on an older database
+async function authorSuggestions(sb: Awaited<ReturnType<typeof currentUser>>['sb'], ids: string[]) {
+  const q = (cols: string) => sb.from('guide_suggestions').select(cols + ',author:profiles(username)').in('guide_id', ids).order('created_at', { ascending: false }).limit(200);
+  const r = await q('id,guide_id,check_id,step_text,body,proposed,status,created_at');
+  return r.error && /proposed/.test(r.error.message) ? q('id,guide_id,check_id,step_text,body,status,created_at') : r;
+}
+
 export const metadata: Metadata = { title: 'Inbox' };
 
 export default async function InboxPage() {
@@ -18,7 +25,7 @@ export default async function InboxPage() {
   const none = { data: [], error: null };
   const [sug, cmt, sent, fol] = await Promise.all([
     ids.length
-      ? sb.from('guide_suggestions').select('id,guide_id,check_id,step_text,body,status,created_at,author:profiles(username)').in('guide_id', ids).order('created_at', { ascending: false }).limit(200)
+      ? authorSuggestions(sb, ids)
       : Promise.resolve(none),
     ids.length
       ? sb.from('step_comments').select('id,guide_id,check_id,body,created_at,author:profiles(username)').in('guide_id', ids).neq('user_id', user.id).order('created_at', { ascending: false }).limit(30)
@@ -44,6 +51,12 @@ export default async function InboxPage() {
                 <Link href={`/guides/${u.id}`}>
                   <b>{u.title}</b>
                 </Link>
+                {u.notes.map((n) => (
+                  <span key={n.at} className="inote">
+                    📣 {n.note}
+                    {n.added ? <em> · +{n.added} steps</em> : null} <span className="mute small">{fmtDate(n.at)}</span>
+                  </span>
+                ))}
                 <span className="mute small">
                   {u.game} · by <Link href={`/u/${encodeURIComponent(u.author)}`}>{u.author}</Link> · updated {fmtDate(u.updated_at)} · {u.checks} steps
                 </span>
@@ -58,7 +71,7 @@ export default async function InboxPage() {
         <p className="err danger">The site database needs its latest update (migration 0700) before the inbox works.</p>
       ) : (
         <InboxClient
-          suggestions={((sug.data || []) as Record<string, unknown>[]).map((s) => ({ ...(s as unknown as Suggestion), username: name(s.author), title: titles[s.guide_id as string] || 'Guide' }))}
+          suggestions={((sug.data || []) as unknown as Record<string, unknown>[]).map((s) => ({ ...(s as unknown as Suggestion), username: name(s.author), title: titles[s.guide_id as string] || 'Guide' }))}
           comments={((cmt.data || []) as Record<string, unknown>[]).map((c) => ({ ...(c as unknown as RecentComment), username: name(c.author), title: titles[c.guide_id as string] || 'Guide' }))}
           sent={((sent.data || []) as Record<string, unknown>[]).map((s) => ({ ...(s as unknown as Sent), title: (s.guide as { title: string } | null)?.title || 'Guide' }))}
           hasGuides={ids.length > 0}

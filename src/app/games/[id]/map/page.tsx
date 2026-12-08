@@ -1,3 +1,4 @@
+import { itemsOnly } from '@/lib/trophies';
 import { bothNames, shortGame } from '@/lib/seo';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -24,7 +25,7 @@ export default async function GameMapPage(props: PageProps<'/games/[id]/map'>) {
   const { sb, user } = await currentUser();
   const { data: game } = await sb.from('games').select('id,name').eq('id', id).maybeSingle();
   if (!game) notFound();
-  const [{ data: gmap }, comp] = await Promise.all([sb.from('game_maps').select('*').eq('game_id', id).maybeSingle(), loadCompendium(sb, id, user?.id)]);
+  const [{ data: gmap }, comp] = await Promise.all([sb.from('game_maps').select('*').eq('game_id', id).maybeSingle(), loadCompendium(sb, id, user?.id).then(itemsOnly)]);
   if (!gmap)
     return (
       <div className="wrap" style={{ paddingBlock: 40 }}>

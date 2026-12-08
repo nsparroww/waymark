@@ -3,7 +3,7 @@ import { COMP_COLORS, render } from './format';
 import type { EntryInfo, GuideDoc } from './types';
 import { applyCounts, cleanTotals, entryFields, type Totals } from './entries';
 
-export type CompSection = { id: string; name: string; position: number; color: string; mine: boolean; totals: Totals; entries: (EntryInfo & { mine: boolean })[] };
+export type CompSection = { id: string; kind: 'items' | 'trophies'; name: string; position: number; color: string; mine: boolean; totals: Totals; entries: (EntryInfo & { mine: boolean })[] };
 export type Link = { gid: string; title: string; cid: string; text: string };
 export type CompData = {
   sections: CompSection[];
@@ -23,7 +23,7 @@ export async function loadCompendium(sb: SupabaseClient, gameId: string, userId?
     sb.from('compendium_sections').select('*').eq('game_id', gameId).order('position').order('created_at'),
     sb.from('compendium_entries').select('*, by:profiles(username)').eq('game_id', gameId).order('created_at'),
   ]);
-  const sections: CompSection[] = (secs || []).map((s, i) => ({ id: s.id, name: s.name, position: s.position, color: COMP_COLORS[i % COMP_COLORS.length], mine: !!userId && s.created_by === userId, totals: cleanTotals(s.totals), entries: [] }));
+  const sections: CompSection[] = (secs || []).map((s, i) => ({ id: s.id, kind: s.kind === 'trophies' ? 'trophies' : 'items', name: s.name, position: s.position, color: COMP_COLORS[i % COMP_COLORS.length], mine: !!userId && s.created_by === userId, totals: cleanTotals(s.totals), entries: [] }));
   const byId = new Map(sections.map((s) => [s.id, s]));
   const entries: Record<string, EntryInfo> = {};
   const rows: (EntryInfo & { mine: boolean })[] = [];

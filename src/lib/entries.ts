@@ -1,4 +1,4 @@
-import type { Detail } from './types';
+import type { Detail, Grade } from './types';
 
 /** Suggested labels for an entry's extra details. */
 export const DETAIL_IDEAS = ['Style', 'Era', 'Price', 'Unlocks', 'Reward', 'Rarity', 'Brand', 'Manufacturer', 'Class', 'Top speed', 'Damage', 'Ammo', 'Mission', 'Chapter', 'Missable'];
@@ -18,6 +18,9 @@ export const entryFields = (e: Record<string, unknown>) => ({
   details: cleanDetails(e.details),
   num: typeof e.num === 'number' ? e.num : null,
   by: (e.by as { username?: string } | null | undefined)?.username ?? null,
+  grade: (['platinum', 'gold', 'silver', 'bronze'].includes(e.grade as string) ? e.grade : null) as Grade | null,
+  missable: !!e.missable,
+  secret: !!e.secret,
 });
 
 /** Collectible totals of a category: '' is the whole category, any other key a sub-category. */

@@ -287,3 +287,6 @@ export const fmtDate = (iso: string) => {
   const d = new Date(iso);
   return isNaN(+d) ? '' : `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 };
+
+/** Whether an ISO time is less than this many days ago. */
+export const withinDays = (iso: string, days: number) => Date.now() - new Date(iso).getTime() < days * 864e5;

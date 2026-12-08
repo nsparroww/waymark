@@ -1,3 +1,5 @@
+import TipSetting from '@/components/TipSetting';
+import { tipSite } from '@/lib/tips';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -30,6 +32,9 @@ export default async function AuthorPage(props: PageProps<'/u/[name]'>) {
     sb.rpc('follower_count', { p_author: p.id }),
   ]);
   const list = (guides || []) as unknown as GuideListItem[];
+  // tip link (none before migration 1500)
+  const { data: tp } = await sb.from('profiles').select('tip_url').eq('id', p.id).maybeSingle();
+  const tip = (tp?.tip_url as string | null) || null;
   return (
     <div className="wrap" style={{ paddingBlock: 24 }}>
       <div className="authorh">
@@ -49,8 +54,17 @@ export default async function AuthorPage(props: PageProps<'/u/[name]'>) {
         {list.length ? list.map((g) => <GuideRow key={g.id} g={g} />) : <div className="empty">No published guides yet.</div>}
       </div>
       {user?.id === p.id ? (
-        <p className="mute small">
-          This is your public page. <Link href="/inbox">Inbox</Link>
+        <>
+          <TipSetting userId={p.id} initial={tip} />
+          <p className="mute small">
+            This is your public page. <Link href="/inbox">Inbox</Link>
+          </p>
+        </>
+      ) : tip ? (
+        <p>
+          <a className="btn" href={tip} target="_blank" rel="noopener noreferrer nofollow">
+            ☕ Support {p.username} on {tipSite(tip)}
+          </a>
         </p>
       ) : null}
     </div>
