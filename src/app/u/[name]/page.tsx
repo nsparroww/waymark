@@ -15,7 +15,7 @@ export async function generateMetadata(props: PageProps<'/u/[name]'>): Promise<M
   if (!ok(name)) return { title: 'Not found' };
   const sb = await supabaseServer();
   const { data: p } = await sb.from('profiles').select('username').eq('username', name).maybeSingle();
-  return p ? { title: `${p.username}'s guides`, description: `Walkthroughs and compendium finds by ${p.username} on Waymark.` } : { title: 'Not found' };
+  return p ? { title: `${p.username}'s guides`, description: `Walkthroughs and compendium finds by ${p.username} on HundroRun.` } : { title: 'Not found' };
 }
 
 export default async function AuthorPage(props: PageProps<'/u/[name]'>) {
@@ -39,7 +39,7 @@ export default async function AuthorPage(props: PageProps<'/u/[name]'>) {
         <div>
           <h1 style={{ margin: 0 }}>{p.username}</h1>
           <p className="mute" style={{ margin: '2px 0 0' }}>
-            {list.length} guide{list.length === 1 ? '' : 's'} · {finds ?? 0} compendium find{finds === 1 ? '' : 's'} · on Waymark since {fmtDate(p.created_at)}
+            {list.length} guide{list.length === 1 ? '' : 's'} · {finds ?? 0} compendium find{finds === 1 ? '' : 's'} · on HundroRun since {fmtDate(p.created_at)}
           </p>
         </div>
         <FollowButton authorId={p.id} name={p.username} userId={user?.id} small={false} initialCount={typeof followers === 'number' ? followers : 0} />

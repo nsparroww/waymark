@@ -3,7 +3,7 @@ import { COMP_COLORS } from '@/lib/format';
 
 export const size = OG_SIZE;
 export const contentType = 'image/png';
-export const alt = 'Compendium entry on Waymark';
+export const alt = 'Compendium entry on HundroRun';
 
 export default async function Image({ params }: { params: Promise<{ id: string; key: string }> }) {
   const { id, key } = await params;

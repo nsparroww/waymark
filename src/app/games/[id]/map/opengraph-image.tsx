@@ -2,7 +2,7 @@ import { anonDb, card, OG_SIZE, picture, plural } from '@/lib/og';
 
 export const size = OG_SIZE;
 export const contentType = 'image/png';
-export const alt = 'Interactive map on Waymark';
+export const alt = 'Interactive map on HundroRun';
 
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

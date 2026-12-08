@@ -72,7 +72,7 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
               author: (g.author as unknown as { username: string } | null)
                 ? { '@type': 'Person', name: author, url: abs(`/u/${encodeURIComponent(author)}`) }
                 : { '@type': 'Person', name: author },
-              publisher: { '@type': 'Organization', name: 'Waymark', url: abs('/') },
+              publisher: { '@type': 'Organization', name: 'HundroRun', url: abs('/') },
               about: { '@type': 'VideoGame', name: game.name, url: abs(`/games/${game.id}`) },
             },
             breadcrumbs([

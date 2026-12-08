@@ -4,7 +4,7 @@ import type { GuideType } from '@/lib/types';
 
 export const size = OG_SIZE;
 export const contentType = 'image/png';
-export const alt = 'Waymark guide';
+export const alt = 'HundroRun guide';
 
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

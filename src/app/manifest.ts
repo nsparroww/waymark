@@ -1,15 +1,15 @@
 import type { MetadataRoute } from 'next';
 
-// "Add to Home Screen": opens full screen like an app, with the Waymark icon.
+// "Add to Home Screen": opens full screen like an app, with the HundroRun icon.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Waymark Guides',
-    short_name: 'Waymark',
+    name: 'HundroRun',
+    short_name: 'HundroRun',
     description: 'Walkthroughs written by players: 100% routes with maps and checklists.',
     start_url: '/',
     scope: '/',
     display: 'standalone',
-    background_color: '#14161a',
+    background_color: '#ff5a1f',
     theme_color: '#14161a',
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },

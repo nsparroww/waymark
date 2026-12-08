@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { currentUser } from '@/lib/supabase/server';
 import RequestsClient, { type Req } from './RequestsClient';
 
-export const metadata: Metadata = { title: 'Game requests', description: 'Vote for the next game that needs a walkthrough on Waymark.' };
+export const metadata: Metadata = { title: 'Game requests', description: 'Vote for the next game that needs a walkthrough on HundroRun.' };
 
 export default async function RequestsPage() {
   const { sb, user } = await currentUser();

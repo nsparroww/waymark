@@ -1,5 +1,5 @@
 import 'server-only';
-// Share cards: the preview image Discord, Reddit, X and messaging apps show when a Waymark link is posted.
+// Share cards: the preview image Discord, Reddit, X and messaging apps show when a HundroRun link is posted.
 // One layout for guides, games, compendium entries and maps: a picture on the left, words on the right.
 import { ImageResponse } from 'next/og';
 import { headers } from 'next/headers';
@@ -76,8 +76,11 @@ export async function card({
         ) : null}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: '56px 60px', borderTop: `10px solid ${accent}` }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 30, fontWeight: 800, color: '#ff5a1f' }}>
-            <div style={{ width: 30, height: 20, background: '#ff5a1f', borderRadius: 4 }} />
-            Waymark
+            <svg width="36" height="36" viewBox="0 0 32 32">
+              <rect width="32" height="32" rx="8" fill="#ff5a1f" />
+              <path d="M9 9.5 15.5 16 9 22.5M16.5 9.5 23 16 16.5 22.5" fill="none" stroke="#fff" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            HundroRun
           </div>
           <div style={{ marginTop: 40, fontSize: 30, color: accent, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 2 }}>{clip(kicker, 48)}</div>
           <div style={{ marginTop: 14, fontSize: t.length > 50 ? 58 : 72, fontWeight: 800, lineHeight: 1.05 }}>{t}</div>

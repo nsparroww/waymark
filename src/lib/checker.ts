@@ -277,7 +277,7 @@ export function checkGuide({ body, entries, totals, sections, hasMap, gameName, 
     out.push({
       id: 'where-all',
       group: 'compendium',
-      msg: `${counted.length} compendium entries have their count typed in “Where” (like ${counted[0].location.trim()}). Waymark can count for you: each one keeps its number, steps show it on their own, and “Where” is free for the place.`,
+      msg: `${counted.length} compendium entries have their count typed in “Where” (like ${counted[0].location.trim()}). HundroRun can count for you: each one keeps its number, steps show it on their own, and “Where” is free for the place.`,
       fixes: [{ kind: 'many', label: `Move all ${counted.length} to the counter`, entries: counted.map((e) => ({ id: e.id, patch: { num: Number(whereCount(e)![1]), location: restOf(e) } })), totals: totalsFor(counted) }],
     });
   for (const e of mine) {
@@ -292,7 +292,7 @@ export function checkGuide({ body, entries, totals, sections, hasMap, gameName, 
       continue;
     }
     if (e.count && typed.test(e.name) && stripCount(e.name) !== e.name)
-      out.push({ id: 'cnt:' + e.key, group: 'compendium', msg: `“${e.name}” has a number typed in, but Waymark now counts it for you (${e.count}).`, entry: e.key, fixes: [{ kind: 'entry', id: e.id, label: `Rename to “${stripCount(e.name)}”`, patch: { name: stripCount(e.name) } }] });
+      out.push({ id: 'cnt:' + e.key, group: 'compendium', msg: `“${e.name}” has a number typed in, but HundroRun now counts it for you (${e.count}).`, entry: e.key, fixes: [{ kind: 'entry', id: e.id, label: `Rename to “${stripCount(e.name)}”`, patch: { name: stripCount(e.name) } }] });
     if (/^\s*(\d+|x\s*\d+|\d+\s*x|unlocked|n\/?a|-+|\?+)\s*$/i.test(e.location || ''))
       out.push({ id: 'loc:' + e.key, group: 'compendium', msg: `“Where” for ${e.name} says “${e.location}”. Readers expect a place there; put counts and status in the name or a detail.`, entry: e.key, fixes: [{ kind: 'entry', id: e.id, label: 'Clear “Where”', patch: { location: '' } }] });
   }
@@ -314,7 +314,7 @@ export function checkGuide({ body, entries, totals, sections, hasMap, gameName, 
     const sec = sections.find((s) => s.id === g.sectionId);
     if (!sec?.mine) continue;
     const what = g.sub || sec.name;
-    out.push({ id: `tot:${g.sectionId}:${g.sub}`, group: 'compendium', msg: `${g.names} ${what} have “/${g.n}” typed in their names. Let Waymark count them: every step then shows its number on its own.`, fixes: [{ kind: 'total', sectionId: g.sectionId, key: g.sub, n: g.n, label: `Count ${what}: ${g.n} in total` }] });
+    out.push({ id: `tot:${g.sectionId}:${g.sub}`, group: 'compendium', msg: `${g.names} ${what} have “/${g.n}” typed in their names. Let HundroRun count them: every step then shows its number on its own.`, fixes: [{ kind: 'total', sectionId: g.sectionId, key: g.sub, n: g.n, label: `Count ${what}: ${g.n} in total` }] });
   }
 
   // ---- structure

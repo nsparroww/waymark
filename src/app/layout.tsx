@@ -15,11 +15,11 @@ const mono = JetBrains_Mono({ subsets: ['latin'], weight: ['500', '700'], variab
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
-  openGraph: { siteName: 'Waymark', type: 'website' },
+  openGraph: { siteName: 'HundroRun', type: 'website' },
   // opened from the home screen on iPhone: full screen, with the app's name under the icon
-  appleWebApp: { capable: true, title: 'Waymark', statusBarStyle: 'default' },
+  appleWebApp: { capable: true, title: 'HundroRun', statusBarStyle: 'default' },
   twitter: { card: 'summary_large_image' },
-  title: { default: 'Waymark Guides', template: '%s · Waymark' },
+  title: { default: 'HundroRun: game walkthroughs, maps & 100% guides', template: '%s · HundroRun' },
   description: 'Walkthroughs written by players: 100% routes with maps and checklists, lore guides that separate canon from theory, and speedrun routes with a splits timer.',
 };
 export const viewport: Viewport = {
@@ -50,12 +50,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <header className="top">
           <div className="wrap">
             <Link className="logo" href="/">
-              <svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true">
-                <rect x="10" y="2" width="4" height="27" rx="2" fill="currentColor" opacity=".35" />
-                <rect x="2" y="4" width="22" height="13" rx="2" fill="#ff5a1f" />
-                <rect x="2" y="4" width="22" height="4" rx="2" fill="#fff" opacity=".35" />
+              <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+                <rect width="32" height="32" rx="8" fill="#ff5a1f" />
+                <path d="M9 9.5 15.5 16 9 22.5M16.5 9.5 23 16 16.5 22.5" fill="none" stroke="#fff" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              Waymark
+              HundroRun
             </Link>
             <nav className="nav">
               <Link href="/search" className="navsearch" aria-label="Search" title="Search">
@@ -97,7 +96,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <footer>
           <div className="wrap">
             <div>
-              <b style={{ color: 'var(--ink)' }}>Waymark</b> · walkthroughs written by players: 100% routes, lore and canon, speedruns.
+              <b style={{ color: 'var(--ink)' }}>HundroRun</b> · walkthroughs written by players: 100% routes, lore and canon, speedruns.
             </div>
             <div>
               <Link href="/games">Games</Link> · <Link href="/requests">Game requests</Link> · Covers: publisher box art, via Wikipedia.
