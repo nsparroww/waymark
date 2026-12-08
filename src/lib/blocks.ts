@@ -3,7 +3,7 @@
 
 export type BlockKind = 'mission' | 'step' | 'warn' | 'tip' | 'photo' | 'text';
 export type Block = { start: number; end: number; raw: string; kind: BlockKind };
-export type Editable = { kind: BlockKind; text: string; unverified: boolean; done: boolean; entries: string[]; level: number; box: string; image: string };
+export type Editable = { kind: BlockKind; text: string; unverified: boolean; done: boolean; entries: string[]; level: number; box: string; image: string; pins?: string[] };
 
 export function splitBlocks(body: string): Block[] {
   const lines = body.split('\n');
@@ -26,6 +26,7 @@ export function splitBlocks(body: string): Block[] {
 }
 
 const ENTRY = /\s*@entry\(([\w-]+)\)/g;
+const PIN = /\s*@pin\(([\w-]+)\)/g;
 
 export function toEditable(b: Block): Editable {
   const e: Editable = { kind: b.kind, text: b.raw.trim(), unverified: false, done: false, entries: [], level: 1, box: 'warn', image: '' };
@@ -38,7 +39,8 @@ export function toEditable(b: Block): Editable {
     e.done = m[1].toLowerCase() === 'x';
     let t = m[2];
     e.entries = [...t.matchAll(ENTRY)].map((x) => x[1]);
-    t = t.replace(ENTRY, '').trim();
+    e.pins = [...t.matchAll(PIN)].map((x) => x[1]);
+    t = t.replace(ENTRY, '').replace(PIN, '').trim();
     if (t.startsWith('?')) {
       e.unverified = true;
       t = t.slice(1).trim();
@@ -61,7 +63,7 @@ const oneLine = (t: string) => t.replace(/\s*\n\s*/g, ' ').trim();
 
 export function fromEditable(e: Editable): string {
   if (e.kind === 'mission') return `${'#'.repeat(e.level)} ${oneLine(e.text)}`;
-  if (e.kind === 'step') return `- [${e.done ? 'x' : ' '}] ${e.unverified ? '? ' : ''}${oneLine(e.text)}${e.entries.map((k) => ` @entry(${k})`).join('')}`;
+  if (e.kind === 'step') return `- [${e.done ? 'x' : ' '}] ${e.unverified ? '? ' : ''}${oneLine(e.text)}${e.entries.map((k) => ` @entry(${k})`).join('')}${(e.pins || []).map((k) => ` @pin(${k})`).join('')}`;
   if (e.kind === 'tip') return `> ${oneLine(e.text)}`;
   if (e.kind === 'warn') return `:::${e.box}\n${e.text.trim()}\n:::`;
   if (e.kind === 'photo') return `![${oneLine(e.text).replace(/[\][()]/g, ' ')}](img:${e.image})`;

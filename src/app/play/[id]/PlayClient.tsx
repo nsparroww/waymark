@@ -9,7 +9,7 @@ import { COMP_COLORS, render } from '@/lib/format';
 import { parseNotes } from '@/lib/shorthand';
 import { uniqueId, uploadImage } from '@/lib/upload';
 import { tileAndUpload } from '@/lib/tiler';
-import type { EntryInfo, Game } from '@/lib/types';
+import type { EntryInfo, Game, Pin } from '@/lib/types';
 import MapView, { type GameMap } from '@/components/MapView';
 import EntryEditor, { type EditEntry } from '@/components/EntryEditor';
 import { fromEditable, moveBlock, replaceLines, splitBlocks, toEditable, type Editable } from '@/lib/blocks';
@@ -19,6 +19,10 @@ import { supabaseBrowser } from '@/lib/supabase/client';
 import { applyCounts, nextCount, type Totals } from '@/lib/entries';
 import { askTotal, bumpName, saveTotal } from '@/lib/counts';
 import GuideCheck from './GuideCheck';
+import PlacePin, { type Spot } from '@/components/PlacePin';
+import StepMap from '@/components/StepMap';
+import type { MapPin } from '@/components/MapView';
+import { isStepPin, newPinId, pinLabel, STEP_COLOR } from '@/lib/steppins';
 import ShotInbox, { loadShots, type Shot } from './ShotInbox';
 import { addCollectible, addImage, createEntry, appendLines, editBody, pasteNotes, placeEntry, publishDraft, unpublishGuide, deleteGuide, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
 
@@ -48,7 +52,7 @@ export default function PlayClient({
   gameMap,
 }: {
   userId: string;
-  guide: { id: string; title: string; body: string; images: Record<string, string>; status: string; gameId: string };
+  guide: { id: string; title: string; body: string; images: Record<string, string>; status: string; gameId: string; pins?: Pin[] };
   game: Pick<Game, 'id' | 'name' | 'art' | 'cover_url'>;
   sections: { id: string; name: string; totals?: Totals; mine?: boolean }[];
   entries: NewEntry[];
@@ -63,6 +67,9 @@ export default function PlayClient({
   const [status, setStatus] = useState(guide.status);
   const [sections, setSections] = useState(initialSections);
   const [entries, setEntries] = useState(initialEntries);
+  const [gpins, setGpins] = useState<Pin[]>(guide.pins || []);
+  const [stepSpot, setStepSpot] = useState<Spot | null>(null);
+  const [showPin, setShowPin] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode | null>(null);
   const [text, setText] = useState('');
   const [unv, setUnv] = useState(false);
@@ -182,12 +189,50 @@ export default function PlayClient({
     return entries.filter((e) => e.x != null && e.y != null).map((e) => ({ id: e.key, x: e.x!, y: e.y!, label: e.name, note: e.location, color: color.get(e.sectionId)?.color, group: color.get(e.sectionId)?.name }));
   }, [entries, sections]);
   const unplaced = entries.filter((e) => e.x == null);
-  const r = useMemo(() => render({ id: guide.id, game_id: guide.gameId, title, body, pins: [], images, map: null }, entryMap), [guide.id, guide.gameId, title, body, images, entryMap]);
+  // compendium pins plus this guide's step pins, for every map in Play mode
+  const mapPins = useMemo<MapPin[]>(() => [...pins, ...gpins.filter(isStepPin).map((p) => ({ id: 'step:' + p.id, x: p.x, y: p.y, label: p.label, color: STEP_COLOR, group: 'Steps of this guide' }))], [pins, gpins]);
+  const r = useMemo(() => render({ id: guide.id, game_id: guide.gameId, title, body, pins: gpins, images, map: null }, entryMap), [guide.id, guide.gameId, title, body, images, entryMap, gpins]);
   const missables = (body.match(/^:::warn/gm) || []).length;
   const linked = Object.keys(r.entryChecks).length;
   const unverified = (body.match(/^[-*] \[[ x]\] \?\s/gim) || []).length;
 
-  const scrollEnd = () => requestAnimationFrame(() => endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }));
+  // after an add, keep the newest addition just above the bottom bar while the panel closes
+  // and the keyboard drops (both move the page); any touch or scroll by the reader stops it
+  const stickUntil = useRef(0);
+  const stickToEnd = useCallback(() => {
+    if (Date.now() > stickUntil.current) return;
+    const end = endRef.current,
+      dock = document.querySelector('.playdock');
+    if (!end || !dock) return;
+    const gap = end.getBoundingClientRect().bottom - (dock.getBoundingClientRect().top - 14);
+    if (Math.abs(gap) > 2) scrollBy({ top: gap, behavior: 'instant' });
+  }, []);
+  const scrollEnd = () => {
+    stickUntil.current = Date.now() + 1600;
+    for (const t of [0, 60, 180, 400, 700, 1100, 1500]) setTimeout(stickToEnd, t);
+  };
+  useLayoutEffect(() => {
+    stickToEnd();
+  });
+  useEffect(() => {
+    const stop = () => (stickUntil.current = 0);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', stickToEnd);
+    addEventListener('resize', stickToEnd);
+    addEventListener('touchmove', stop, { passive: true });
+    addEventListener('wheel', stop, { passive: true });
+    const ro = new ResizeObserver(stickToEnd);
+    const dock = document.querySelector('.playdock');
+    if (dock) ro.observe(dock);
+    ro.observe(document.body);
+    return () => {
+      vv?.removeEventListener('resize', stickToEnd);
+      removeEventListener('resize', stickToEnd);
+      removeEventListener('touchmove', stop);
+      removeEventListener('wheel', stop);
+      ro.disconnect();
+    };
+  }, [stickToEnd]);
 
   function apply(res: PlayResult, u?: Undo) {
     if (res.error) {
@@ -196,6 +241,7 @@ export default function PlayClient({
     }
     if (res.body !== undefined) setBody(res.body);
     if (res.images) setImages(res.images);
+    if (res.pins) setGpins(res.pins);
     if (res.sections?.length) setSections((s) => [...s, ...res.sections!.map((x) => ({ ...x, totals: {}, mine: true }))]);
     if (res.entries?.length) setEntries((e) => [...e.filter((x) => !res.entries!.some((n) => n.key === x.key)), ...res.entries!]);
     if (u) setUndo((s) => [...s.slice(-19), u]);
@@ -268,11 +314,18 @@ export default function PlayClient({
           toast(`Notes added${res.entries?.length ? `, ${res.entries.length} collectible${res.entries.length === 1 ? '' : 's'} in the compendium` : ''}`);
         }
       } else {
-        const add = markup(mode, t);
-        const res = await appendLines(guide.id, add);
+        let add = markup(mode, t);
+        let stepPins: Pin[] | undefined;
+        if (mode === 'step' && spot) {
+          const pid = newPinId(gpins);
+          add += ` @pin(${pid})`;
+          stepPins = [...gpins.filter(isStepPin), { id: pid, x: spot.x, y: spot.y, cat: 'step', label: pinLabel(add) }];
+        }
+        const res = await appendLines(guide.id, add, stepPins);
         if (apply(res, { text: add, label: MODES.find((x) => x.k === mode)!.label.toLowerCase() })) {
           setText('');
           setUnv(false);
+          setSpot(null);
           // done: close the panel; the bar below opens it again for the next one
           setMode(null);
         }
@@ -289,8 +342,8 @@ export default function PlayClient({
     loadShots(game.id).then(setShots);
   }, [game.id]);
   const blockHtml = useMemo(
-    () => blocks.map((b) => render({ id: guide.id, game_id: guide.gameId, title, body: b.raw, pins: [], images, map: null }, entryMap).html),
-    [blocks, guide.id, guide.gameId, title, images, entryMap],
+    () => blocks.map((b) => render({ id: guide.id, game_id: guide.gameId, title, body: b.raw, pins: gpins, images, map: null }, entryMap).html),
+    [blocks, guide.id, guide.gameId, title, images, entryMap, gpins],
   );
   const subcats = useMemo(() => {
     const m: Record<string, string[]> = {};
@@ -305,13 +358,17 @@ export default function PlayClient({
 
   function startEdit(i: number, insert = false) {
     setOpenBlock({ i, insert });
-    setDraft(insert ? { kind: 'step', text: '', unverified: false, done: false, entries: [], level: 1, box: 'warn', image: '' } : toEditable(blocks[i]));
+    const d: Editable = insert ? { kind: 'step', text: '', unverified: false, done: false, entries: [], level: 1, box: 'warn', image: '', pins: [] } : toEditable(blocks[i]);
+    setDraft(d);
+    const p = d.pins?.length ? gpins.find((x) => x.id === d.pins![0]) : null;
+    setStepSpot(p ? { x: p.x, y: p.y } : null);
   }
 
-  async function saveBody(next: string, msg: string) {
+  async function saveBody(next: string, msg: string, stepPins?: Pin[]) {
     setBusy(true);
-    const res = await editBody(guide.id, body, next);
+    const res = await editBody(guide.id, body, next, stepPins);
     setBusy(false);
+    if (res.pins) setGpins(res.pins);
     if (res.error) {
       if (res.body !== undefined) setBody(res.body);
       toast(res.error);
@@ -325,11 +382,25 @@ export default function PlayClient({
 
   async function saveBlock() {
     if (!openBlock || !draft) return;
-    const markupText = fromEditable(draft);
+    // the step's map pin: move it, add one, or drop it
+    let d = draft;
+    let stepPins = gpins.filter(isStepPin);
+    const changed = d.kind === 'step' && (stepSpot || d.pins?.length);
+    if (d.kind === 'step') {
+      const cur = d.pins?.length ? stepPins.find((p) => p.id === d.pins![0]) : undefined;
+      const label = pinLabel(d.text);
+      if (stepSpot && cur) stepPins = stepPins.map((p) => (p.id === cur.id ? { ...p, x: stepSpot.x, y: stepSpot.y, label } : p));
+      else if (stepSpot) {
+        const pid = newPinId(gpins);
+        stepPins = [...stepPins, { id: pid, x: stepSpot.x, y: stepSpot.y, cat: 'step', label }];
+        d = { ...d, pins: [...(d.pins || []).filter((k) => stepPins.some((p) => p.id === k)), pid] };
+      } else if (d.pins?.length) d = { ...d, pins: [] };
+    } else if (d.pins?.length) d = { ...d, pins: [] };
+    const markupText = fromEditable(d);
     if (!draft.text.trim() && draft.kind !== 'photo') return toast('Type something, or use Delete.');
     const b = blocks[openBlock.i];
     const next = openBlock.insert ? replaceLines(body, b ? b.end : body.split('\n').length, b ? b.end : body.split('\n').length, markupText) : replaceLines(body, b.start, b.end, markupText);
-    if (await saveBody(next, openBlock.insert ? 'Added' : 'Saved')) {
+    if (await saveBody(next, openBlock.insert ? 'Added' : 'Saved', changed ? stepPins : undefined)) {
       setOpenBlock(null);
       setDraft(null);
     }
@@ -594,6 +665,10 @@ export default function PlayClient({
                       onCreateEntry={newEntryFor}
                       secKey={SEC_KEY}
                       onEditEntry={(e) => setEditingEntry(e)}
+                      map={gmap}
+                      mapPins={mapPins}
+                      spot={stepSpot}
+                      onSpot={setStepSpot}
                       onSave={saveBlock}
                       onCancel={() => setOpenBlock(null)}
                       onDelete={deleteBlock}
@@ -619,6 +694,10 @@ export default function PlayClient({
                       onCreateEntry={newEntryFor}
                       secKey={SEC_KEY}
                       onEditEntry={(e) => setEditingEntry(e)}
+                      map={gmap}
+                      mapPins={mapPins}
+                      spot={stepSpot}
+                      onSpot={setStepSpot}
                       onSave={saveBlock}
                       onCancel={() => setOpenBlock(null)}
                     />
@@ -629,7 +708,14 @@ export default function PlayClient({
             {!blocks.length ? <p className="mute">Nothing written yet.</p> : null}
           </div>
         ) : (
-          <article className="doc" dangerouslySetInnerHTML={{ __html: r.html || '<p class="mute">Your guide starts here.</p>' }} />
+          <article
+            className="doc"
+            onClick={(e) => {
+              const b = (e.target as HTMLElement).closest<HTMLElement>('.pinchip[data-pin]');
+              if (b && gmap) setShowPin('step:' + b.dataset.pin);
+            }}
+            dangerouslySetInnerHTML={{ __html: r.html || '<p class="mute">Your guide starts here.</p>' }}
+          />
         )}
         <div ref={endRef} className="playend" />
         {entries.length ? (
@@ -668,7 +754,7 @@ export default function PlayClient({
             {mode === 'map' ? (
               gmap ? (
                 <div className="mapsheet">
-                  <MapView map={gmap} pins={pins} onPlace={placeKey ? placeExisting : undefined} />
+                  <MapView map={gmap} pins={mapPins} onPlace={placeKey ? placeExisting : undefined} />
                   <div className="secpick">
                     <select value={placeKey} onChange={(e) => setPlaceKey(e.target.value)} aria-label="Entry to place">
                       <option value="">{unplaced.length ? `Place an entry (${unplaced.length} not on the map yet)…` : 'Move an entry…'}</option>
@@ -751,6 +837,25 @@ export default function PlayClient({
                   </button>
                 )}
               </>
+            ) : null}
+            {mode === 'step' && !toComp && gmap ? (
+              <div className="spotrow">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setPickSpot(spot);
+                    setPicking(true);
+                  }}
+                >
+                  {spot ? '📍 Pinned on the map · change' : '📍 Pin on map (optional)'}
+                </button>
+                {spot ? (
+                  <button type="button" className="linkbtn" onClick={() => setSpot(null)}>
+                    Remove
+                  </button>
+                ) : null}
+              </div>
             ) : null}
             {needsSection ? (
               <div className="secpick">
@@ -842,6 +947,7 @@ export default function PlayClient({
         <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => onPhotos(e.target.files)} />
         <input ref={mapFileRef} type="file" accept="image/*" hidden onChange={(e) => onMapFile(e.target.files)} />
       </div>
+      {showPin && gmap ? <StepMap title={`${game.name} map`} map={gmap} pins={mapPins} focus={showPin} onClose={() => setShowPin(null)} /> : null}
       {checking ? (
         <GuideCheck
           body={body}
@@ -899,7 +1005,7 @@ export default function PlayClient({
               ×
             </button>
           </div>
-          <MapView map={gmap} pins={pins} onPlace={(x, y) => setPickSpot({ x, y })} placed={pickSpot} />
+          <MapView map={gmap} pins={mapPins} onPlace={(x, y) => setPickSpot({ x, y })} placed={pickSpot} />
           <div className="mappick-f">
             <button type="button" className="btn" onClick={() => setPicking(false)}>
               Cancel
@@ -965,7 +1071,16 @@ function BlockEditor({
   onUp,
   onDown,
   onInsert,
+  map,
+  mapPins = [],
+  spot,
+  onSpot,
 }: {
+  map?: GameMap | null;
+  mapPins?: MapPin[];
+  /** where this step is pinned on the game map */
+  spot?: Spot | null;
+  onSpot?: (s: Spot | null) => void;
   draft: Editable;
   setDraft: (d: Editable) => void;
   busy: boolean;
@@ -987,6 +1102,7 @@ function BlockEditor({
 }) {
   const set = (p: Partial<Editable>) => setDraft({ ...draft, ...p });
   const multi = draft.kind === 'warn' || draft.kind === 'text';
+  const [placing, setPlacing] = useState(false);
   return (
     <form
       className="bedit"
@@ -1030,6 +1146,31 @@ function BlockEditor({
             </span>
           ))}
         </div>
+      ) : null}
+      {draft.kind === 'step' && map && onSpot ? (
+        <div className="spotrow">
+          <button type="button" className={'btn sm' + (spot ? '' : ' pri')} onClick={() => setPlacing(true)}>
+            {spot ? '📍 On the map · move' : '📍 Pin this step on the map'}
+          </button>
+          {spot ? (
+            <button type="button" className="linkbtn" onClick={() => onSpot(null)}>
+              Remove pin
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {placing && map && onSpot ? (
+        <PlacePin
+          map={map}
+          name={draft.text.trim() || 'this step'}
+          start={spot}
+          pins={mapPins}
+          onPick={(s) => {
+            onSpot(s);
+            setPlacing(false);
+          }}
+          onClose={() => setPlacing(false)}
+        />
       ) : null}
       {draft.kind === 'step' && onCreateEntry ? (
         <EntryLinker

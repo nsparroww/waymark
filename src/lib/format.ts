@@ -74,7 +74,9 @@ function inl(raw: string, ctx: Ctx) {
   return s.replace(/@pin\(([\w-]+)\)/g, (_m, id: string) => {
     const p = (ctx.g.pins || []).find((p) => p.id === id);
     return p
-      ? `<button type="button" class="pinchip" data-pin="${esc(id)}" style="--pc:${(CATS[p.cat] || CATS.poi).c}">${PINSVG}${esc(p.label)}</button>`
+      ? p.cat === 'step'
+        ? `<button type="button" class="pinchip steppin" data-pin="${esc(id)}" style="--pc:#ff5a1f" title="Show on the map">${PINSVG}Map</button>`
+        : `<button type="button" class="pinchip" data-pin="${esc(id)}" style="--pc:${(CATS[p.cat] || CATS.poi).c}">${PINSVG}${esc(p.label)}</button>`
       : '<span class="pinchip miss">missing pin</span>';
   });
 }

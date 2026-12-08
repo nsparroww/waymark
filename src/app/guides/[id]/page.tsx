@@ -1,3 +1,4 @@
+import { toGameMap } from '@/lib/gamemap';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
@@ -26,10 +27,11 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
     .eq('id', id)
     .maybeSingle();
   if (!g) notFound();
-  const [comp, prog, vote] = await Promise.all([
+  const [comp, prog, vote, { data: gm }] = await Promise.all([
     loadCompendium(sb, g.game_id, user?.id),
     user ? sb.from('guide_progress').select('check_id').eq('guide_id', id).eq('user_id', user.id) : Promise.resolve({ data: null }),
     user ? sb.from('guide_votes').select('guide_id').eq('guide_id', id).eq('user_id', user.id).maybeSingle() : Promise.resolve({ data: null }),
+    sb.from('game_maps').select('*').eq('game_id', g.game_id).maybeSingle(),
   ]);
   const author = (g.author as unknown as { username: string } | null)?.username || g.author_name || 'deleted user';
   const game = g.game as unknown as { id: string; name: string };
@@ -63,6 +65,7 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
       initialLiked={!!vote.data}
       userId={user?.id}
       published={g.status === 'published'}
+      gameMap={toGameMap(gm)}
       />
     </>
   );

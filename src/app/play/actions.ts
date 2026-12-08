@@ -7,12 +7,13 @@ import { currentUser } from '@/lib/supabase/server';
 import { guideStats, slug } from '@/lib/format';
 import { isType } from '@/lib/queries';
 import { collectibleStep, parseCollectible, parseNotes, type NoteCollectible } from '@/lib/shorthand';
-import type { Detail, GuideDoc } from '@/lib/types';
+import type { Detail, GuideDoc, Pin } from '@/lib/types';
+import { cleanStepPins, isStepPin, pruneStepPins } from '@/lib/steppins';
 import { entryFields } from '@/lib/entries';
 import { replaceLines } from '@/lib/blocks';
 
 export type NewEntry = { id: string; key: string; name: string; category: string; location: string; note: string; sectionId: string; unverified: boolean; x: number | null; y: number | null; image?: string | null; details?: Detail[]; num?: number | null };
-export type PlayResult = { body?: string; images?: Record<string, string>; entries?: NewEntry[]; sections?: { id: string; name: string }[]; error?: string };
+export type PlayResult = { body?: string; images?: Record<string, string>; pins?: Pin[]; entries?: NewEntry[]; sections?: { id: string; name: string }[]; error?: string };
 
 const STARTERS: Record<string, string> = {
   complete: '# Before you start\nWhat this guide covers, and anything missable.\n',
@@ -57,18 +58,26 @@ export async function startPlaythrough(form: FormData) {
   redirect(`/play/${data.id}`);
 }
 
-type Draft = { id: string; game_id: string; title: string; body: string; images: Record<string, string>; status: string };
+type Draft = { id: string; game_id: string; title: string; body: string; images: Record<string, string>; pins?: Pin[] | null; status: string };
 
 async function myGuide(sb: SupabaseClient, userId: string, id: string): Promise<Draft | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const { data } = await sb.from('guides').select('id,game_id,title,body,images,status,author_id').eq('id', id).maybeSingle();
+  const { data } = await sb.from('guides').select('id,game_id,title,body,images,pins,status,author_id').eq('id', id).maybeSingle();
   return data && data.author_id === userId ? (data as Draft) : null;
 }
 
-async function saveBody(sb: SupabaseClient, g: Draft, body: string, images = g.images || {}) {
+/**
+ * Saves the body. `stepPins` (from Play mode) replace the guide's step pins; either way, step
+ * pins no step points at any more are dropped. Pins made in the full editor are kept.
+ */
+async function saveBody(sb: SupabaseClient, g: Draft, body: string, images = g.images || {}, stepPins?: unknown) {
   if (body.length > 400_000) return 'This guide is very long. Split it into a second guide.';
-  const doc: GuideDoc = { id: g.id, game_id: g.game_id, title: g.title, body, pins: [], images, map: null };
-  const { error } = await sb.from('guides').update({ body, images, ...guideStats(doc) }).eq('id', g.id);
+  const old = (g.pins || []) as Pin[];
+  const pins = pruneStepPins(stepPins === undefined ? old : [...old.filter((p) => !isStepPin(p)), ...cleanStepPins(stepPins)], body);
+  const doc: GuideDoc = { id: g.id, game_id: g.game_id, title: g.title, body, pins, images, map: null };
+  const changed = JSON.stringify(pins) !== JSON.stringify(old);
+  const { error } = await sb.from('guides').update({ body, images, ...(changed ? { pins } : {}), ...guideStats(doc) }).eq('id', g.id);
+  g.pins = pins;
   return error?.message;
 }
 
@@ -78,7 +87,7 @@ const joinBody = (body: string, add: string) => {
 };
 
 /** Appends ready-made markup lines (a step, a heading, a warning…). */
-export async function appendLines(id: string, text: string): Promise<PlayResult> {
+export async function appendLines(id: string, text: string, stepPins?: Pin[]): Promise<PlayResult> {
   const { sb, user } = await currentUser();
   if (!user) return { error: 'Your session ended. Sign in again.' };
   const g = await myGuide(sb, user.id, id);
@@ -86,21 +95,21 @@ export async function appendLines(id: string, text: string): Promise<PlayResult>
   const add = String(text || '').slice(0, 20_000);
   if (!add.trim()) return { error: 'Nothing to add.' };
   const body = joinBody(g.body, add);
-  const err = await saveBody(sb, g, body);
-  return err ? { error: err } : { body };
+  const err = await saveBody(sb, g, body, undefined, stepPins);
+  return err ? { error: err } : { body, pins: g.pins || [] };
 }
 
 /** Saves an edited body (a step changed, deleted or moved), if nobody changed the guide in between. */
-export async function editBody(id: string, expect: string, next: string): Promise<PlayResult> {
+export async function editBody(id: string, expect: string, next: string, stepPins?: Pin[]): Promise<PlayResult> {
   const { sb, user } = await currentUser();
   if (!user) return { error: 'Your session ended. Sign in again.' };
   const g = await myGuide(sb, user.id, id);
   if (!g) return { error: 'Draft not found.' };
   const norm = (t: string) => String(t || '').replace(/\s+$/, '');
-  if (norm(g.body) !== norm(expect)) return { error: 'The guide changed in another tab, so it was reloaded. Try again.', body: g.body };
+  if (norm(g.body) !== norm(expect)) return { error: 'The guide changed in another tab, so it was reloaded. Try again.', body: g.body, pins: g.pins || [] };
   const body = norm(next) + '\n';
-  const err = await saveBody(sb, g, body);
-  return err ? { error: err } : { body };
+  const err = await saveBody(sb, g, body, undefined, stepPins);
+  return err ? { error: err } : { body, pins: g.pins || [] };
 }
 
 /** Puts an uploaded screenshot into the guide after line `at` (null: at the end). `expect` is the body the
@@ -137,7 +146,7 @@ export async function undoLast(id: string, text: string, entryKeys: string[] = [
   const err = await saveBody(sb, g, body, images);
   if (err) return { error: err };
   for (const k of entryKeys) await sb.from('compendium_entries').delete().eq('game_id', g.game_id).eq('key', k).eq('created_by', user.id);
-  return { body, images };
+  return { body, images, pins: g.pins || [] };
 }
 
 async function sectionFor(sb: SupabaseClient, gameId: string, section: string): Promise<{ id: string; name: string; created: boolean } | string> {

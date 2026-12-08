@@ -10,6 +10,9 @@ import { mountSplits, type SplitApi } from '@/lib/splits-dom';
 import type { GuideDoc, GuideType } from '@/lib/types';
 import { loadStepInfo, type StepInfo } from '@/lib/feedback';
 import { GuideFix, StepPanel } from '@/components/Feedback';
+import StepMap from '@/components/StepMap';
+import type { GameMap, MapPin } from '@/components/MapView';
+import { isStepPin, STEP_COLOR } from '@/lib/steppins';
 
 type Meta = { type: GuideType; version: number; updated_at: string; like_count: number; author: string; isMine: boolean };
 
@@ -43,6 +46,7 @@ export default function GuideReader({
   initialLiked,
   userId,
   published = true,
+  gameMap,
 }: {
   guide: GuideDoc;
   meta: Meta;
@@ -52,12 +56,16 @@ export default function GuideReader({
   initialLiked: boolean;
   userId?: string;
   published?: boolean;
+  gameMap?: GameMap | null;
 }) {
   const router = useRouter();
   const signedIn = initialProgress !== null;
   const r = useMemo(() => render(guide, comp.entries), [guide, comp.entries]);
   const localKey = 'wm:p:' + guide.id;
   const hasMap = !!(guide.map && guide.pins.length);
+  // step pins sit on the game map (guides without their own map)
+  const stepPins = useMemo<MapPin[]>(() => (gameMap && !hasMap ? guide.pins.filter(isStepPin).map((p) => ({ id: p.id, x: p.x, y: p.y, label: p.label, color: STEP_COLOR })) : []), [gameMap, hasMap, guide.pins]);
+  const [stepMap, setStepMap] = useState<string | null>(null);
 
   const [done, setDone] = useState<Set<string>>(() => new Set(initialProgress || []));
   const doneRef = useRef(done);
@@ -314,7 +322,10 @@ export default function GuideReader({
       const pin = t.closest<HTMLElement>('.pinchip[data-pin]');
       if (pin) {
         e.preventDefault();
-        if (!mapApi.current) return;
+        if (!mapApi.current) {
+          if (stepPins.some((p) => p.id === pin.dataset.pin)) setStepMap(pin.dataset.pin!);
+          return;
+        }
         if (matchMedia('(max-width:1099px)').matches) setSheet('map');
         requestAnimationFrame(() => mapApi.current?.select(pin.dataset.pin!));
         return;
@@ -351,7 +362,7 @@ export default function GuideReader({
       doc.removeEventListener('click', onClick);
       doc.removeEventListener('keydown', onKey);
     };
-  }, [persist, r.checkEntries, r.checkText, comp.entries, toast, goNext, checkSkipped]);
+  }, [persist, r.checkEntries, r.checkText, comp.entries, toast, goNext, checkSkipped, stepPins]);
 
   // --- map
   useEffect(() => {
@@ -538,6 +549,11 @@ export default function GuideReader({
             </>
           ) : null}
           <div className="tools">
+            {stepPins.length ? (
+              <button type="button" className="btn sm" onClick={() => setStepMap('')}>
+                📍 Map · {stepPins.length}
+              </button>
+            ) : null}
             {r.missables.length ? (
               <button type="button" className="btn sm missbtn" onClick={() => setMissList(true)}>
                 ⚠ Missables · {r.missables.length}
@@ -760,6 +776,19 @@ export default function GuideReader({
             </div>
           </div>
         </div>
+      ) : null}
+      {stepMap !== null && gameMap ? (
+        <StepMap
+          map={gameMap}
+          pins={stepPins}
+          focus={stepMap || null}
+          isFound={(id) => pinFound(id)}
+          toggleFound={(id) => {
+            const l = r.pinChecks[id];
+            if (l?.length) persist(l, !pinFound(id));
+          }}
+          onClose={() => setStepMap(null)}
+        />
       ) : null}
       {missList ? (
         <div className="edmodal" role="dialog" aria-modal="true" aria-label="Missables in this guide" onClick={(e) => e.target === e.currentTarget && setMissList(false)}>
