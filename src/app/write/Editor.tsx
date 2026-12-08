@@ -1,0 +1,655 @@
+'use client';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { supabaseBrowser } from '@/lib/supabase/client';
+import { CATS, COMP_COLORS, render, TYPES } from '@/lib/format';
+import { mountMap } from '@/lib/map-dom';
+import { mountSplits } from '@/lib/splits-dom';
+import { saveGuide } from './actions';
+import type { EntryInfo, GuideDoc, GuideType, MapSpec, Pin } from '@/lib/types';
+
+export type Draft = { game: string; newGame: string; type: string; title: string; summary: string; body: string; pins: Pin[]; images: Record<string, string>; map: MapSpec | null };
+
+const TPL: Record<GuideType, string> = {
+  complete: `# Before you start
+What this guide covers: total collectibles, trophies or achievements, and anything missable.
+:::warn Missable
+Name the item and the exact moment it becomes impossible to get.
+:::
+# Chapter 1: Area name
+Describe the route through the area.
+- [ ] First collectible, and where exactly it is
+## Boss: Name
+Phases, attack tells, recommended level or gear.
+- [ ] Defeat the boss
+# After the credits
+Post-game clean-up.`,
+  story: `# Before you start
+How long the game is and which choices matter.
+# Chapter 1: Name
+What to do, in order. Keep reveals inside spoiler blocks.
+:::spoiler What happens next
+Story detail goes here.
+:::`,
+  lore: `# How to read this guide
+Label every claim so readers know what the game says and what is speculation.
+# Topic
+:::canon Source: item, character or location
+Quote or paraphrase exactly what the game states.
+:::
+:::inferred
+A conclusion that joins two canon facts. Name both.
+:::
+:::theory
+Speculation, with evidence for and against.
+:::`,
+  speedrun: `# Category and rules
+Category name, timing rules, version.
+:::splits Category name, author PB
+First segment | 1:00.00
+Second segment | 2:30.00
+Final segment | 4:10.00
+:::
+# Segments
+## First segment
+Inputs, tricks, and the safe backup if you miss them.`,
+  collect: `# Overview
+How many there are and which ones are missable.
+# Area name
+- [ ] Collectible 1: exact location
+- [ ] Collectible 2: exact location`,
+  boss: `# Boss name
+Recommended level, gear and weak points.
+## Phase 1
+Attack tells and how to punish them.
+## Phase 2
+What changes.`,
+};
+
+const DRAFT_KEY = 'wm:draft:new';
+const uniqueId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+function resize(file: File, max: number): Promise<{ blob: Blob; w: number; h: number }> {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onerror = () => {
+      URL.revokeObjectURL(url);
+      rej(new Error('That image could not be read'));
+    };
+    im.onload = () => {
+      URL.revokeObjectURL(url);
+      const sc = Math.min(1, max / Math.max(im.width, im.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(im.width * sc));
+      c.height = Math.max(1, Math.round(im.height * sc));
+      c.getContext('2d')!.drawImage(im, 0, 0, c.width, c.height);
+      c.toBlob((b) => (b ? res({ blob: b, w: c.width, h: c.height }) : rej(new Error('Could not process the image'))), 'image/jpeg', 0.85);
+    };
+    im.src = url;
+  });
+}
+
+export default function Editor({
+  games,
+  userId,
+  initial,
+  mode,
+  editId,
+  forkTitle,
+  gameParam,
+}: {
+  games: { id: string; name: string }[];
+  userId: string;
+  initial: Draft | null;
+  mode: 'new' | 'edit' | 'fork';
+  editId?: string;
+  forkTitle?: string;
+  gameParam?: string;
+}) {
+  const router = useRouter();
+  const blank = (): Draft => ({ game: gameParam && games.some((g) => g.id === gameParam) ? gameParam : games[0]?.id || '__new', newGame: '', type: 'complete', title: '', summary: '', body: TPL.complete, pins: [], images: {}, map: null });
+  const [d, setD] = useState<Draft>(() => initial || blank());
+  const [tab, setTab] = useState<'write' | 'map' | 'preview'>('write');
+  const [status, setStatus] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [toastMsg, setToastMsg] = useState('');
+  const [pending, setPending] = useState<(Partial<Pin> & { x: number; y: number; edit?: boolean }) | null>(null);
+  const [picker, setPicker] = useState(false);
+  const [gameEntries, setEntries] = useState<Record<string, EntryInfo>>({});
+  const entries = useMemo(() => (d.game === '__new' ? {} : gameEntries), [d.game, gameEntries]);
+  const [sure, setSure] = useState(false);
+  const ta = useRef<HTMLTextAreaElement>(null);
+  const caret = useRef<[number, number] | null>(null);
+  const prevRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
+  const imgIn = useRef<HTMLInputElement>(null);
+  const mapIn = useRef<HTMLInputElement>(null);
+
+  const toast = useCallback((m: string) => {
+    setToastMsg(m);
+    setTimeout(() => setToastMsg(''), 2600);
+  }, []);
+
+  // restore an unsent new guide
+  useEffect(() => {
+    if (mode !== 'new') return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage, read after hydration
+      if (saved?.body) setD({ ...saved, game: gameParam && games.some((g) => g.id === gameParam) && !saved.title ? gameParam : saved.game });
+    } catch {}
+  }, [mode, gameParam, games]);
+
+  // autosave
+  useEffect(() => {
+    if (mode !== 'new') return;
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+        const n = new Date();
+        setStatus(`Draft saved on this device ${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`);
+      } catch {
+        setStatus('Draft too large to autosave on this device');
+      }
+    }, 500);
+    return () => clearTimeout(t);
+  }, [d, mode]);
+
+  // compendium entries of the chosen game, for the picker and the preview
+  useEffect(() => {
+    if (d.game === '__new') return;
+    let off = false;
+    const sb = supabaseBrowser();
+    Promise.all([sb.from('compendium_sections').select('id,name').eq('game_id', d.game).order('position'), sb.from('compendium_entries').select('id,key,name,category,location,note,section_id').eq('game_id', d.game)]).then(([s, e]) => {
+      if (off) return;
+      const secs = new Map<string, { name: string; color: string }>((s.data || []).map((x: { id: string; name: string }, i: number) => [x.id, { name: x.name, color: COMP_COLORS[i % COMP_COLORS.length] }]));
+      const m: Record<string, EntryInfo> = {};
+      for (const x of e.data || []) {
+        const sec = secs.get(x.section_id);
+        if (sec) m[x.key] = { id: x.id, key: x.key, name: x.name, category: x.category, location: x.location, note: x.note, sectionId: x.section_id, sectionName: sec.name, color: sec.color };
+      }
+      setEntries(m);
+    });
+    return () => {
+      off = true;
+    };
+  }, [d.game]);
+
+  const doc: GuideDoc = useMemo(() => ({ id: 'draft', game_id: d.game, title: d.title || 'Untitled guide', body: d.body, pins: d.pins, images: d.images, map: d.map }), [d]);
+  const preview = useMemo(() => render(doc, entries), [doc, entries]);
+
+  useEffect(() => {
+    const el = prevRef.current;
+    if (!el) return;
+    const apis = [...el.querySelectorAll<HTMLElement>('.splits')].map((s) => mountSplits(s, preview.splits[+s.dataset.s!], 'preview:' + s.dataset.s, toast, () => {}));
+    const onClick = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('.pinchip')) {
+        e.preventDefault();
+        setTab('map');
+      } else if (t.closest('.sp')) t.closest('.sp')!.classList.toggle('on');
+    };
+    el.addEventListener('click', onClick);
+    return () => {
+      apis.forEach((a) => a.destroy());
+      el.removeEventListener('click', onClick);
+    };
+  }, [preview, toast, tab]);
+
+  // map editing
+  useEffect(() => {
+    if (tab !== 'map' || !d.map || !mapRef.current) return;
+    const api = mountMap(mapRef.current, d, {
+      filters: false,
+      info: false,
+      onPlace: (x, y) => setPending({ x, y }),
+      onSelect: (p) => p && setPending({ ...p, edit: true }),
+    });
+    return () => api.destroy();
+  }, [tab, d]);
+
+  const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
+
+  function ins(before: string, ph = '', after = '', line = false) {
+    const el = ta.current!;
+    if (document.activeElement !== el && caret.current) el.setSelectionRange(caret.current[0], caret.current[1]);
+    const s = el.selectionStart,
+      e = el.selectionEnd,
+      v = el.value;
+    let pre = before;
+    if (line && s > 0 && v[s - 1] !== '\n') pre = '\n' + before;
+    if (!line && /^@(pin|entry)/.test(before) && s > 0 && !/\s/.test(v[s - 1])) pre = ' ' + before;
+    const sel = v.slice(s, e) || ph;
+    const nv = v.slice(0, s) + pre + sel + after + v.slice(e);
+    set({ body: nv });
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(s + pre.length, s + pre.length + sel.length);
+      caret.current = [s + pre.length, s + pre.length + sel.length];
+    });
+  }
+
+  async function upload(file: File, max: number) {
+    const { blob, w, h } = await resize(file, max);
+    const path = `${userId}/${uniqueId()}.jpg`;
+    const { error } = await supabaseBrowser().storage.from('guide-media').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+    if (error) throw new Error(error.message);
+    return { path, w, h };
+  }
+
+  async function addImages(files: File[]) {
+    for (const f of files) {
+      if (!f.type.startsWith('image/')) continue;
+      try {
+        toast('Uploading image…');
+        const { path } = await upload(f, 1600);
+        const key = 'i' + uniqueId();
+        setD((x) => ({ ...x, images: { ...x.images, [key]: path } }));
+        const cap = f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').replace(/[\][()]/g, '');
+        ins(`![${cap || 'Screenshot'}](img:${key})\n`, '', '', true);
+        toast('Image added');
+      } catch (e) {
+        toast((e as Error).message);
+      }
+    }
+  }
+
+  async function uploadMap(f: File) {
+    try {
+      toast('Uploading map…');
+      const { path, w, h } = await upload(f, 2400);
+      set({ map: { kind: 'image', src: path, height: Math.round((1000 * h) / w) } });
+      toast('Map added: click it to place pins');
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+
+  function savePin(label: string, cat: string, note: string) {
+    if (!pending) return;
+    if (!label.trim()) return toast('Give the pin a label');
+    if (pending.edit) {
+      set({ pins: d.pins.map((p) => (p.id === pending.id ? { ...p, label, cat, note } : p)) });
+      setPending(null);
+      return;
+    }
+    let n = 1;
+    while (d.pins.some((p) => p.id === 'p' + n)) n++;
+    const id = 'p' + n;
+    set({ pins: [...d.pins, { id, x: +pending.x.toFixed(4), y: +pending.y.toFixed(4), cat, label, note }] });
+    setPending(null);
+    setTab('write');
+    setTimeout(() => ins(`@pin(${id})`), 50);
+    toast('Pin added and linked at the cursor');
+  }
+
+  async function publish() {
+    setErr('');
+    setBusy(true);
+    const res = await saveGuide({ ...d, editId });
+    setBusy(false);
+    if (res.error) return setErr(res.error);
+    if (mode === 'new')
+      try {
+        localStorage.removeItem(DRAFT_KEY);
+      } catch {}
+    router.push(`/guides/${res.id}`);
+    router.refresh();
+  }
+
+  const TB = ['Section', 'Sub-heading', 'Bold', 'Checklist', 'Spoiler', 'Inline spoiler', 'Tip', 'Missable', 'Canon', 'Theory', 'Splits', 'Image', 'Map pin', 'Compendium link'] as const;
+  function tool(k: (typeof TB)[number]) {
+    if (k === 'Section') ins('# ', 'Chapter title', '', true);
+    else if (k === 'Sub-heading') ins('## ', 'Boss: Name', '', true);
+    else if (k === 'Bold') ins('**', 'bold text', '**');
+    else if (k === 'Checklist') ins('- [ ] ', 'Item and exact location', '', true);
+    else if (k === 'Spoiler') ins(':::spoiler What it hides\n', 'Hidden text', '\n:::\n', true);
+    else if (k === 'Inline spoiler') ins('||', 'secret', '||');
+    else if (k === 'Tip') ins('> ', 'Helpful tip', '', true);
+    else if (k === 'Missable') ins(':::warn Missable\n', 'What is lost and when', '\n:::\n', true);
+    else if (k === 'Canon') ins(':::canon Source\n', 'What the game states', '\n:::\n', true);
+    else if (k === 'Theory') ins(':::theory\n', 'Speculation, with evidence', '\n:::\n', true);
+    else if (k === 'Splits') ins(':::splits Category name\n', 'Segment one | 1:00.00\nSegment two | 2:30.00', '\n:::\n', true);
+    else if (k === 'Image') imgIn.current?.click();
+    else if (k === 'Map pin') setTab('map');
+    else setPicker((p) => !p);
+  }
+  const groups = useMemo(() => {
+    const g = new Map<string, EntryInfo[]>();
+    Object.values(entries).forEach((e) => g.set(e.sectionName, [...(g.get(e.sectionName) || []), e]));
+    return [...g.entries()];
+  }, [entries]);
+
+  return (
+    <>
+      <div className="wrap" style={{ maxWidth: 1440, paddingInline: 'max(3vw,16px)' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'end', gap: 12, paddingTop: 24 }}>
+          <div>
+            <h1 style={{ fontSize: 'clamp(30px,3.6vw,42px)' }}>{mode === 'edit' ? 'Edit your guide' : 'Write a guide'}</h1>
+            <p className="mute" style={{ margin: '6px 0 0' }}>
+              {mode === 'fork' ? `Editing a copy of “${forkTitle}”. Publishing creates your own version.` : mode === 'edit' ? 'Changes go live when you save; the version number goes up.' : 'Pick a template, write in plain text, drop in screenshots, pin the map.'}
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {mode === 'new' ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  if (!sure) {
+                    setSure(true);
+                    setTimeout(() => setSure(false), 3000);
+                    return;
+                  }
+                  setD(blank());
+                  setSure(false);
+                }}
+              >
+                {sure ? 'Tap again to discard' : 'Start over'}
+              </button>
+            ) : null}
+            <button type="button" className="btn pri" onClick={publish} disabled={busy}>
+              {busy ? 'Saving…' : mode === 'edit' ? 'Save changes' : 'Publish guide'}
+            </button>
+          </div>
+        </div>
+        {err ? (
+          <p className="danger" role="alert" style={{ fontWeight: 700 }}>
+            {err}
+          </p>
+        ) : null}
+        <div className="ehead">
+          <div>
+            <label htmlFor="e-game">Game</label>
+            <select id="e-game" value={d.game} onChange={(e) => set({ game: e.target.value })}>
+              {games.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+              <option value="__new">Another game…</option>
+            </select>
+            {d.game === '__new' ? <input type="text" id="e-newgame" placeholder="Game name" style={{ marginTop: 8 }} value={d.newGame} onChange={(e) => set({ newGame: e.target.value })} /> : null}
+          </div>
+          <div>
+            <label htmlFor="e-type">Guide type</label>
+            <select
+              id="e-type"
+              value={d.type}
+              onChange={(e) => {
+                const t = e.target.value as GuideType;
+                const old = TPL[d.type as GuideType]?.trim();
+                set({ type: t, ...(!d.body.trim() || d.body.trim() === old ? { body: TPL[t] } : {}) });
+              }}
+            >
+              {Object.entries(TYPES).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="tt">
+            <label htmlFor="e-title">Title</label>
+            <input type="text" id="e-title" maxLength={140} placeholder="For example: Hollowmere all Bell Shards in one route" value={d.title} onChange={(e) => set({ title: e.target.value })} />
+          </div>
+          <div className="tt" style={{ gridColumn: '1/-1' }}>
+            <label htmlFor="e-sum">Summary (shown in lists)</label>
+            <input type="text" id="e-sum" maxLength={400} placeholder="One or two sentences on what this guide covers" value={d.summary} onChange={(e) => set({ summary: e.target.value })} />
+          </div>
+        </div>
+      </div>
+
+      <div className="ed" data-tab={tab}>
+        <div>
+          <div className="tabs" role="tablist">
+            {(['write', 'map', 'preview'] as const).map((t) => (
+              <button key={t} type="button" className={`${tab === t ? 'on' : ''} ${t === 'preview' ? 'tab-prev' : ''}`} onClick={() => setTab(t)}>
+                {t === 'write' ? 'Write' : t === 'map' ? `Map and pins${d.pins.length ? ` (${d.pins.length})` : ''}` : 'Preview'}
+              </button>
+            ))}
+          </div>
+          <div className="pane p-write">
+            <div className="tbar">
+              {TB.map((l) => (
+                <button key={l} type="button" onClick={() => tool(l)}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            {picker ? (
+              <div className="epick">
+                {groups.length ? (
+                  <>
+                    <div>
+                      <b>Link a compendium entry.</b> <span className="mute">Put it on a checklist step: ticking the step logs the entry.</span>
+                    </div>
+                    {groups.map(([name, list]) => (
+                      <div key={name}>
+                        <small>{name}</small>
+                        <div className="chips">
+                          {list.map((e) => (
+                            <button
+                              key={e.key}
+                              type="button"
+                              className="chip"
+                              onClick={() => {
+                                ins(`@entry(${e.key})`);
+                                setPicker(false);
+                              }}
+                            >
+                              {e.name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </>
+                ) : (
+                  <span>
+                    This game has no compendium yet. {d.game !== '__new' ? <a href={`/games/${d.game}/compendium`}>Create one</a> : 'Publish the guide first, then create one'}; your draft is saved.
+                  </span>
+                )}
+              </div>
+            ) : null}
+            <textarea
+              id="body"
+              ref={ta}
+              spellCheck
+              aria-label="Guide text"
+              value={d.body}
+              onChange={(e) => set({ body: e.target.value })}
+              onSelect={(e) => (caret.current = [e.currentTarget.selectionStart, e.currentTarget.selectionEnd])}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.currentTarget.classList.add('drag');
+              }}
+              onDragLeave={(e) => e.currentTarget.classList.remove('drag')}
+              onDrop={(e) => {
+                e.currentTarget.classList.remove('drag');
+                const f = [...(e.dataTransfer?.files || [])];
+                if (f.length) {
+                  e.preventDefault();
+                  addImages(f);
+                }
+              }}
+              onPaste={(e) => {
+                const f = [...(e.clipboardData?.files || [])];
+                if (f.length) {
+                  e.preventDefault();
+                  addImages(f);
+                }
+              }}
+            />
+            <input
+              type="file"
+              ref={imgIn}
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              multiple
+              hidden
+              onChange={(e) => {
+                addImages([...(e.target.files || [])]);
+                e.target.value = '';
+              }}
+            />
+            <div className="estat">
+              <span>Drop or paste screenshots into the text. They are resized and uploaded.</span>
+              <span>{status}</span>
+            </div>
+            <details className="help">
+              <summary>Formatting reference</summary>
+              <div className="scroll">
+                <table>
+                  <tbody>
+                    {[
+                      ['# Chapter', 'Section, listed in the contents with its own progress'],
+                      ['## Boss: Name', 'Sub-section'],
+                      ['- [ ] Item to collect', 'Checklist step readers can tick'],
+                      ['**bold**  *italic*', 'Emphasis'],
+                      ['||hidden words||', 'Inline spoiler'],
+                      [':::spoiler Title\ntext\n:::', 'Spoiler block'],
+                      ['> text', 'Tip'],
+                      [':::warn Missable\ntext\n:::', 'Missable warning'],
+                      [':::canon Source\ntext\n:::', 'Canon, inferred or theory label for lore'],
+                      [':::splits Title\nSegment | 1:23.45\n:::', 'Speedrun splits with a live timer (times are cumulative)'],
+                      ['@pin(p1)', 'Link to a map pin'],
+                      ['@entry(grey-heron)', 'Link a compendium entry; ticking the step logs it'],
+                      ['[text](https://…)', 'Link'],
+                    ].map(([a, b]) => (
+                      <tr key={a}>
+                        <td>{a}</td>
+                        <td>{b}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </div>
+
+          <div className="pane p-map medit">
+            {!d.map ? (
+              <div className="edrop">
+                <b>Add a map to place pins on</b>
+                <span className="mute">Upload a screenshot of the in-game map, a drawn map, or any image. Readers can pan, zoom and tick pins.</span>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <button type="button" className="btn pri" onClick={() => mapIn.current?.click()}>
+                    Upload map image
+                  </button>
+                  <button type="button" className="btn" onClick={() => set({ map: { kind: 'builtin', name: 'hollowmere', height: 640 } })}>
+                    Use the Hollowmere sample map
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="mute" style={{ margin: '0 0 10px' }}>
+                  Click or tap the map to drop a pin. Click a pin to edit it. Drag to pan, scroll or pinch to zoom.
+                </p>
+                <div ref={mapRef} style={{ display: 'flex' }} />
+                {pending ? <PinForm key={`${pending.x}-${pending.y}-${pending.id || ''}`} pending={pending} onSave={savePin} onCancel={() => setPending(null)} /> : null}
+                <ul className="plist">
+                  {d.pins.map((p) => (
+                    <li key={p.id}>
+                      <i className="badge" style={{ ['--c' as string]: (CATS[p.cat] || CATS.poi).c }}>
+                        {(CATS[p.cat] || CATS.poi).label}
+                      </i>
+                      <span>
+                        {p.label} <small className="mute">@pin({p.id})</small>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => {
+                          setTab('write');
+                          setTimeout(() => ins(`@pin(${p.id})`), 50);
+                        }}
+                      >
+                        Insert link
+                      </button>
+                      <button type="button" className="btn sm" onClick={() => set({ pins: d.pins.filter((x) => x.id !== p.id) })}>
+                        Delete
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn sm" onClick={() => mapIn.current?.click()}>
+                    Replace map image
+                  </button>
+                  <button type="button" className="btn sm" onClick={() => set({ map: null, pins: [] })}>
+                    Remove map and pins
+                  </button>
+                </div>
+              </>
+            )}
+            <input
+              type="file"
+              ref={mapIn}
+              accept="image/png,image/jpeg,image/webp"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) uploadMap(f);
+                e.target.value = '';
+              }}
+            />
+          </div>
+        </div>
+        <div className="pane p-prev">
+          <div className="prevbox">
+            <span className="badge" style={{ ['--c' as string]: TYPES[d.type as GuideType]?.c }}>
+              {TYPES[d.type as GuideType]?.label}
+            </span>
+            <h1>{d.title || 'Untitled guide'}</h1>
+            <p className="mute" style={{ margin: '0 0 6px', fontSize: 14.5 }}>
+              Preview · {preview.checks.length} checks · {d.pins.length} pins
+            </p>
+            <article className="doc" ref={prevRef} dangerouslySetInnerHTML={{ __html: preview.html || '<p class="mute">Start writing on the left.</p>' }} />
+          </div>
+        </div>
+      </div>
+      <div className={`toast ${toastMsg ? 'show' : ''}`} role="status" aria-live="polite">
+        {toastMsg}
+      </div>
+    </>
+  );
+}
+
+function PinForm({ pending, onSave, onCancel }: { pending: Partial<Pin> & { edit?: boolean }; onSave: (label: string, cat: string, note: string) => void; onCancel: () => void }) {
+  const [label, setLabel] = useState(pending.label || '');
+  const [cat, setCat] = useState(pending.cat || 'collect');
+  const [note, setNote] = useState(pending.note || '');
+  return (
+    <div className="pform">
+      <div className="field">
+        <label htmlFor="pl">Pin label</label>
+        <input type="text" id="pl" autoFocus maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="For example: Bell Shard 4" />
+      </div>
+      <div className="field">
+        <label htmlFor="pc">Category</label>
+        <select id="pc" value={cat} onChange={(e) => setCat(e.target.value)}>
+          {Object.entries(CATS).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field full">
+        <label htmlFor="pn">Note for readers (optional)</label>
+        <input type="text" id="pn" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="How to reach it" />
+      </div>
+      <div className="acts">
+        <button type="button" className="btn pri" onClick={() => onSave(label.trim(), cat, note.trim())}>
+          {pending.edit ? 'Save pin' : 'Add pin and link it in the text'}
+        </button>
+        <button type="button" className="btn" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}

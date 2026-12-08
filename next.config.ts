@@ -1,9 +1,6 @@
-import type { NextConfig } from "next";
+import type { NextConfig } from 'next';
 
-const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
-};
+// Pages depend on the signed-in user (progress, votes), so they render per request.
+const nextConfig: NextConfig = {};
 
 export default nextConfig;

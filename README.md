@@ -1,36 +1,81 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Waymark
 
-## Getting Started
+A site where anyone can write and read game walkthroughs: 100% routes with interactive maps and
+checklists, lore guides that label every claim as canon, inferred or theory, and speedrun routes with a
+built-in splits timer. Ticking a step can also fill in the game's compendium (creatures, relics,
+weapons…), and helpful votes rank the best guides first.
 
-First, run the development server:
+Built with Next.js 16 (App Router) and Supabase (Postgres, auth, storage).
+
+## What works
+
+- **Accounts**: email and password sign-up. Progress, votes and compendium ticks sync across devices.
+  Readers who aren't signed in keep ticks in their browser; these move into the account when they sign in.
+- **Reader**: contents with per-chapter progress, "you are here" plus follow-along scrolling, spoilers,
+  interactive map (pan, zoom, pinch, filters, found pins), splits timer, helpful votes.
+- **Compendium**: sections and entries per game, created by any signed-in user. Steps tagged
+  `@entry(key)` log the entry when ticked, and collecting an entry ticks the step back.
+- **Editor**: templates per guide type, toolbar, live preview, drag/paste images (resized, uploaded to
+  storage), upload a map and click to place pins, compendium link picker, autosaved drafts, edit your own
+  guides, "suggest an edit" copies someone else's.
+- **Security**: row level security on every table; users can only change their own guides, progress,
+  votes, uploads and compendium entries. Vote counts can only change through votes.
+
+## Run it locally
+
+Needs Node 20.9+ and Docker.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npx supabase start          # local Postgres, auth and storage in Docker
+npx supabase db reset       # applies supabase/migrations
+npm run seed                # sample games, guides and compendium
+npm run dev                 # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`.env.local` must hold the URL and keys that `npx supabase start` prints (see `.env.example`).
+If Docker can't reach Amazon's registry, prefix the Supabase commands with
+`SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Checks: `npm run typecheck`, `npx eslint src scripts`, `npm run build`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Deploy
 
-## Learn More
+1. Create a project at supabase.com, then link and push the schema:
+   `npx supabase link --project-ref <ref>` and `npx supabase db push`.
+2. In Supabase → Authentication → URL configuration, set the site URL to your domain and add
+   `https://<domain>/auth/callback` as a redirect URL. Turn on email confirmation.
+3. Deploy the Next.js app (for example on Vercel) with `NEXT_PUBLIC_SUPABASE_URL` and
+   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` set. Keep `SUPABASE_SECRET_KEY` out of the app; it is only
+   for scripts such as `npm run seed`.
 
-To learn more about Next.js, take a look at the following resources:
+## Layout
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Path | What it is |
+| --- | --- |
+| `supabase/migrations/` | Database schema, security rules and the media bucket |
+| `supabase/seed/sample-data.json`, `scripts/seed.mts` | Sample content and its loader |
+| `src/lib/format.ts` | Guide markup renderer, shared by server and browser |
+| `src/lib/compendium.ts` | Compendium loading and collect/uncollect logic |
+| `src/lib/map-dom.ts`, `src/lib/splits-dom.ts` | Interactive map and splits timer |
+| `src/app/` | Pages: home, games, game, compendium, guide reader, editor, sign-in |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Guide markup
 
-## Deploy on Vercel
+| Write | Get |
+| --- | --- |
+| `# Chapter` / `## Boss: Name` | Sections listed in the contents |
+| `- [ ] Item` | Checklist step |
+| `\|\|secret\|\|`, `:::spoiler Title … :::` | Spoilers |
+| `> tip`, `:::warn Missable … :::` | Tip and missable callouts |
+| `:::canon Source … :::`, `:::inferred`, `:::theory` | Lore labels |
+| `:::splits Title` + `Segment \| 1:23.45` lines + `:::` | Splits timer |
+| `@pin(p1)`, `@entry(grey-heron)` | Map pin and compendium links |
+| `![caption](img:key)` | Uploaded image |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Next steps
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Import the full games catalogue from IGDB (needs a Twitch developer account).
+- Admin bulk import for compendium lists, with a preview before publishing.
+- Moderation: reports, hiding guides, admin roles (the `is_admin` column is ready).
+- Route planner on top of map pins (requirements and missables per pin).

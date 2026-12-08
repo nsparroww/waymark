@@ -1,0 +1,262 @@
+// Waymark guide markup → HTML.
+// Everything the author writes is escaped first; only the markup below produces tags.
+// The same renderer runs on the server (stats on save, compendium links) and in the browser (preview).
+
+import type { EntryInfo, GuideDoc } from './types';
+import { mediaUrl } from './media';
+
+export const esc = (s: unknown) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+export const slug = (s: string) =>
+  String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'x';
+
+export const TYPES = {
+  complete: { label: '100%', c: '#ff5a1f' },
+  story: { label: 'Story', c: '#2b6cb0' },
+  lore: { label: 'Lore & canon', c: '#b7791f' },
+  speedrun: { label: 'Speedrun', c: '#d53f8c' },
+  collect: { label: 'Collectibles', c: '#0f8a8a' },
+  boss: { label: 'Bosses', c: '#c53030' },
+} as const;
+
+export const CATS: Record<string, { label: string; c: string }> = {
+  chest: { label: 'Chest', c: '#c27c0e' },
+  collect: { label: 'Collectible', c: '#0f8a8a' },
+  boss: { label: 'Boss', c: '#c53030' },
+  lore: { label: 'Lore', c: '#7a5c3a' },
+  npc: { label: 'Character', c: '#2b6cb0' },
+  poi: { label: 'Point of interest', c: '#5b6b78' },
+};
+
+export const COMP_COLORS = ['#2f855a', '#b7791f', '#2b6cb0', '#c53030', '#0f8a8a', '#7a5c3a'];
+
+const PINSVG =
+  '<svg width="12" height="15" viewBox="-13 -38 26 39" aria-hidden="true"><path d="M0 0C-6-9-12-15-12-23a12 12 0 1 1 24 0C12-15 6-9 0 0Z" fill="currentColor"/><circle cy="-23" r="5" fill="#fff"/></svg>';
+export const BOOKSM =
+  '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M4 4h6a3 3 0 013 3v13a2 2 0 00-2-2H4zM20 4h-6a3 3 0 00-3 3v13a2 2 0 012-2h7z"/></svg>';
+
+const CALL: Record<string, string> = { canon: 'Canon', inferred: 'Inferred', theory: 'Theory', tip: 'Tip', warn: 'Missable' };
+
+export type SplitRow = { name: string; pb: number | null };
+export type Rendered = {
+  html: string;
+  toc: { id: string; lv: number; text: string }[];
+  checks: string[];
+  checkText: Record<string, string>;
+  pinChecks: Record<string, string[]>;
+  entryChecks: Record<string, string[]>;
+  checkEntries: Record<string, string[]>;
+  sec: Record<string, string[]>;
+  splits: { title: string; rows: SplitRow[] }[];
+};
+
+type Ctx = Rendered & { g: GuideDoc; entries: Record<string, EntryInfo>; cur: string | null; ids: Record<string, 1> };
+
+const TAG_RE = /@(pin|entry)\([\w-]+\)/g;
+
+function inl(raw: string, ctx: Ctx) {
+  let s = esc(raw);
+  s = s
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
+    .replace(/\|\|(.+?)\|\|/g, '<span class="sp" tabindex="0" role="button" aria-label="Spoiler, select to reveal">$1</span>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  s = s.replace(/@entry\(([\w-]+)\)/g, (_m, id: string) => {
+    const e = ctx.entries[id];
+    return e
+      ? `<button type="button" class="entchip" data-entry="${esc(id)}" style="--pc:${e.color}" title="Compendium: ${esc(e.sectionName)}">${BOOKSM}${esc(e.name)}</button>`
+      : `<span class="pinchip miss">unknown entry ${esc(id)}</span>`;
+  });
+  return s.replace(/@pin\(([\w-]+)\)/g, (_m, id: string) => {
+    const p = (ctx.g.pins || []).find((p) => p.id === id);
+    return p
+      ? `<button type="button" class="pinchip" data-pin="${esc(id)}" style="--pc:${(CATS[p.cat] || CATS.poi).c}">${PINSVG}${esc(p.label)}</button>`
+      : '<span class="pinchip miss">missing pin</span>';
+  });
+}
+
+function uid(ctx: Ctx, base: string) {
+  let id = base,
+    n = 2;
+  while (ctx.ids[id]) id = base + '-' + n++;
+  ctx.ids[id] = 1;
+  return id;
+}
+
+export function parseT(s?: string): number | null {
+  if (!s) return null;
+  const p = String(s).split(':').map(Number);
+  if (p.some(isNaN)) return null;
+  return p.reduce((a, v) => a * 60 + v, 0);
+}
+export function fmtT(s: number | null | undefined) {
+  if (s == null) return '–';
+  const h = Math.floor(s / 3600),
+    m = Math.floor((s % 3600) / 60),
+    r = s % 60,
+    ss = r.toFixed(2).padStart(5, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+export const fmtD = (d: number) => (d < 0 ? '−' : '+') + (Math.abs(d) < 60 ? Math.abs(d).toFixed(2) : fmtT(Math.abs(d)));
+
+function fx(type: string, arg: string, inner: string[], ctx: Ctx) {
+  if (type === 'spoiler')
+    return `<details class="spoil"><summary>${arg ? inl(arg, ctx) : 'Hidden section'}</summary><div>${block(inner, ctx, false)}</div></details>`;
+  if (CALL[type]) {
+    const cite = arg && arg.trim().toLowerCase() !== CALL[type].toLowerCase() ? `<cite>${inl(arg, ctx)}</cite>` : '';
+    return `<aside class="call ${type}"><b>${CALL[type]}</b>${cite}${block(inner, ctx, false)}</aside>`;
+  }
+  if (type === 'splits') {
+    const rows = inner
+      .map((l) => l.split('|').map((x) => x.trim()))
+      .filter((r) => r[0])
+      .map((r) => ({ name: r[0], pb: parseT(r[1]) }));
+    ctx.splits.push({ title: arg || 'Splits', rows });
+    return `<div class="splits" data-s="${ctx.splits.length - 1}"></div>`;
+  }
+  return block(inner, ctx, false);
+}
+
+function block(lines: string[], ctx: Ctx, top: boolean) {
+  let out = '';
+  let para: string[] = [];
+  let list: { tag: string; cls: string; items: string[] } | null = null;
+  const fP = () => {
+    if (para.length) {
+      out += `<p>${inl(para.join(' '), ctx)}</p>`;
+      para = [];
+    }
+  };
+  const fL = () => {
+    if (list) {
+      out += `<${list.tag}${list.cls ? ` class="${list.cls}"` : ''}>${list.items.join('')}</${list.tag}>`;
+      list = null;
+    }
+  };
+  const fl = () => {
+    fP();
+    fL();
+  };
+  const li = (tag: string, cls: string, h: string) => {
+    if (!list || list.tag !== tag || list.cls !== cls) {
+      fL();
+      list = { tag, cls, items: [] };
+    }
+    list.items.push(h);
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    let m: RegExpMatchArray | null;
+    if (!t) {
+      fl();
+      continue;
+    }
+    if ((m = t.match(/^:::(\w+)\s*(.*)$/))) {
+      fl();
+      const inner: string[] = [];
+      i++;
+      while (i < lines.length && !/^:::\s*$/.test(lines[i].trim())) {
+        inner.push(lines[i]);
+        i++;
+      }
+      out += fx(m[1].toLowerCase(), m[2], inner, ctx);
+      continue;
+    }
+    if ((m = t.match(/^(#{1,3})\s+(.+)$/))) {
+      fl();
+      const lv = m[1].length,
+        id = uid(ctx, 's-' + slug(m[2]));
+      if (top && lv < 3) {
+        ctx.toc.push({ id, lv, text: m[2] });
+        if (lv === 1) {
+          ctx.cur = id;
+          ctx.sec[id] = [];
+        }
+      }
+      out += `<h${lv + 1} id="${id}">${inl(m[2], ctx)}</h${lv + 1}>`;
+      continue;
+    }
+    if ((m = t.match(/^!\[(.*?)\]\(img:([\w-]+)\)$/))) {
+      fl();
+      const src = (ctx.g.images || {})[m[2]];
+      out += src
+        ? `<figure><img src="${esc(mediaUrl(src))}" alt="${esc(m[1])}" loading="lazy">${m[1] ? `<figcaption>${inl(m[1], ctx)}</figcaption>` : ''}</figure>`
+        : `<div class="empty">Image "${esc(m[2])}" is missing</div>`;
+      continue;
+    }
+    if ((m = t.match(/^[-*] \[( |x)\]\s+(.+)$/i))) {
+      fP();
+      const text = m[2];
+      const id = uid(ctx, 'c-' + slug(text.replace(TAG_RE, '')));
+      ctx.checkText[id] = text.replace(TAG_RE, '').replace(/[*|`]/g, '').trim();
+      ctx.checks.push(id);
+      if (ctx.cur) ctx.sec[ctx.cur].push(id);
+      for (const pm of text.matchAll(/@pin\(([\w-]+)\)/g)) (ctx.pinChecks[pm[1]] ||= []).push(id);
+      for (const em of text.matchAll(/@entry\(([\w-]+)\)/g)) {
+        (ctx.entryChecks[em[1]] ||= []).push(id);
+        (ctx.checkEntries[id] ||= []).push(em[1]);
+      }
+      li('ul', 'checks', `<li><label class="chk"><input type="checkbox" data-c="${id}" aria-label="Done"><span>${inl(text, ctx)}</span></label></li>`);
+      continue;
+    }
+    if ((m = t.match(/^[-*]\s+(.+)$/))) {
+      fP();
+      li('ul', '', `<li>${inl(m[1], ctx)}</li>`);
+      continue;
+    }
+    if ((m = t.match(/^\d+[.)]\s+(.+)$/))) {
+      fP();
+      li('ol', '', `<li>${inl(m[1], ctx)}</li>`);
+      continue;
+    }
+    if ((m = t.match(/^>\s?(.*)$/))) {
+      fl();
+      out += `<aside class="call tip"><b>Tip</b>${inl(m[1], ctx)}</aside>`;
+      continue;
+    }
+    fL();
+    para.push(t);
+  }
+  fl();
+  return out;
+}
+
+export function render(g: GuideDoc, entries: Record<string, EntryInfo> = {}): Rendered {
+  const ctx: Ctx = {
+    g,
+    entries,
+    html: '',
+    toc: [],
+    checks: [],
+    checkText: {},
+    pinChecks: {},
+    entryChecks: {},
+    checkEntries: {},
+    sec: {},
+    splits: [],
+    cur: null,
+    ids: {},
+  };
+  ctx.html = block(String(g.body || '').split(/\r?\n/), ctx, true);
+  const { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, sec, splits } = ctx;
+  return { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, sec, splits };
+}
+
+/** Stats stored with a guide so lists never need the body. */
+export function guideStats(g: GuideDoc) {
+  const r = render(g);
+  return {
+    check_count: r.checks.length,
+    section_count: r.toc.filter((t) => t.lv === 1).length,
+    pin_count: (g.pins || []).length,
+    has_splits: r.splits.length > 0,
+  };
+}
+
+export const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const fmtDate = (iso: string) => {
+  const d = new Date(iso);
+  return isNaN(+d) ? '' : `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+};

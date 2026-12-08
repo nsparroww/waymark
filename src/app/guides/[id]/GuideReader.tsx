@@ -1,0 +1,578 @@
+'use client';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { supabaseBrowser } from '@/lib/supabase/client';
+import { BOOKSM, fmtDate, render, TYPES } from '@/lib/format';
+import { toggleEntry, type CompData } from '@/lib/compendium';
+import { mountMap, type MapApi } from '@/lib/map-dom';
+import { mountSplits, type SplitApi } from '@/lib/splits-dom';
+import type { GuideDoc, GuideType } from '@/lib/types';
+
+type Meta = { type: GuideType; version: number; updated_at: string; like_count: number; author: string; isMine: boolean };
+
+const ls = {
+  get<T>(k: string, d: T): T {
+    try {
+      const v = localStorage.getItem(k);
+      return v ? (JSON.parse(v) as T) : d;
+    } catch {
+      return d;
+    }
+  },
+  set(k: string, v: unknown) {
+    try {
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch {}
+  },
+  del(k: string) {
+    try {
+      localStorage.removeItem(k);
+    } catch {}
+  },
+};
+
+export default function GuideReader({
+  guide,
+  meta,
+  game,
+  comp,
+  initialProgress,
+  initialLiked,
+}: {
+  guide: GuideDoc;
+  meta: Meta;
+  game: { id: string; name: string };
+  comp: CompData;
+  initialProgress: string[] | null;
+  initialLiked: boolean;
+}) {
+  const router = useRouter();
+  const signedIn = initialProgress !== null;
+  const r = useMemo(() => render(guide, comp.entries), [guide, comp.entries]);
+  const localKey = 'wm:p:' + guide.id;
+  const hasMap = !!(guide.map && guide.pins.length);
+
+  const [done, setDone] = useState<Set<string>>(() => new Set(initialProgress || []));
+  const doneRef = useRef(done);
+  useLayoutEffect(() => {
+    doneRef.current = done;
+  }, [done]);
+  const [manual, setManual] = useState(() => new Set(comp.manual));
+  const [follow, setFollow] = useState(true);
+  const [spoil, setSpoil] = useState(false);
+  const [liked, setLiked] = useState(initialLiked);
+  const [likes, setLikes] = useState(meta.like_count);
+  const [sheet, setSheet] = useState<'' | 'toc' | 'map'>('');
+  const [activeSec, setActiveSec] = useState(r.toc[0]?.id);
+  const [toastMsg, setToastMsg] = useState('');
+  const [dlgKey, setDlgKey] = useState<string | null>(null);
+  const docRef = useRef<HTMLElement>(null);
+  const mapEl = useRef<HTMLDivElement>(null);
+  const mapApi = useRef<MapApi | null>(null);
+  const dlgRef = useRef<HTMLDialogElement>(null);
+  const activeSplit = useRef<SplitApi | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const toast = useCallback((m: string) => {
+    setToastMsg(m);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(''), 2600);
+  }, []);
+
+  // --- load local state; move anonymous ticks into the account after sign-in
+  useEffect(() => {
+    // Browser-only storage can only be read after hydration.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFollow(ls.get('wm:follow', true));
+    setSpoil(ls.get<string>('wm:spoil', 'hide') === 'show');
+    const local = ls.get<string[]>(localKey, []);
+    if (!signedIn) {
+      setDone(new Set(local));
+      return;
+    }
+    if (local.length) {
+      supabaseBrowser()
+        .from('guide_progress')
+        .upsert(local.map((c) => ({ guide_id: guide.id, check_id: c })), { onConflict: 'user_id,guide_id,check_id', ignoreDuplicates: true })
+        .then(({ error }: { error: unknown }) => {
+          if (error) return;
+          ls.del(localKey);
+          setDone((d) => new Set([...d, ...local]));
+          toast('Ticks from this browser were saved to your account');
+        });
+    }
+  }, [signedIn, localKey, guide.id, toast]);
+
+  const persist = useCallback(
+    async (ids: string[], on: boolean) => {
+      const next = new Set(doneRef.current);
+      ids.forEach((c) => (on ? next.add(c) : next.delete(c)));
+      setDone(next);
+      if (!signedIn) return ls.set(localKey, [...next]);
+      const sb = supabaseBrowser();
+      const { error } = on
+        ? await sb.from('guide_progress').upsert(ids.map((c) => ({ guide_id: guide.id, check_id: c })), { onConflict: 'user_id,guide_id,check_id', ignoreDuplicates: true })
+        : await sb.from('guide_progress').delete().eq('guide_id', guide.id).in('check_id', ids);
+      if (error) toast('Could not save: ' + error.message);
+    },
+    [signedIn, localKey, guide.id, toast],
+  );
+
+  const nextId = r.checks.find((c) => !done.has(c));
+  const doneCount = r.checks.filter((c) => done.has(c)).length;
+  const pct = r.checks.length ? Math.round((doneCount / r.checks.length) * 100) : 0;
+
+  // compendium: collected if ticked by hand, by a ticked step in another guide, or by a ticked step here
+  const [doneElsewhere, setDoneElsewhere] = useState(() => new Set(comp.done.filter((d) => !d.startsWith(guide.id + '|'))));
+  const hasEntry = useCallback(
+    (key: string) => manual.has(key) || (comp.linked[key] || []).some((l) => (l.gid === guide.id ? done.has(l.cid) : doneElsewhere.has(l.gid + '|' + l.cid))),
+    [manual, comp.linked, guide.id, done, doneElsewhere],
+  );
+  const entryKeys = Object.keys(comp.entries);
+  const compCount = signedIn ? entryKeys.filter(hasEntry).length : 0;
+
+  const pinFound = useCallback(
+    (pid: string) => {
+      const l = r.pinChecks[pid];
+      return l?.length ? l.some((c) => done.has(c)) : ls.get<string[]>('wm:pins:' + guide.id, []).includes(pid);
+    },
+    [r.pinChecks, done, guide.id],
+  );
+  const pinFoundRef = useRef(pinFound);
+  useLayoutEffect(() => {
+    pinFoundRef.current = pinFound;
+  }, [pinFound]);
+
+  const goNext = useCallback((smooth = true) => {
+    const h = docRef.current?.querySelector('.chk.here');
+    if (!h) return;
+    let d = h.closest('details');
+    while (d) {
+      d.open = true;
+      d = d.parentElement?.closest('details') || null;
+    }
+    setSheet('');
+    h.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
+  }, []);
+
+  // --- reflect state into the rendered guide
+  useEffect(() => {
+    const doc = docRef.current;
+    if (!doc) return;
+    doc.querySelectorAll<HTMLInputElement>('input[data-c]').forEach((c) => {
+      c.checked = done.has(c.dataset.c!);
+      c.closest('.chk')?.classList.toggle('here', c.dataset.c === nextId);
+    });
+    mapApi.current?.refresh();
+  }, [done, nextId]);
+
+  useEffect(() => {
+    const doc = docRef.current;
+    if (!doc) return;
+    doc.classList.toggle('spoil-show', spoil);
+    doc.querySelectorAll('details.spoil').forEach((d) => ((d as HTMLDetailsElement).open = spoil));
+    if (!spoil) doc.querySelectorAll('.sp.on').forEach((s) => s.classList.remove('on'));
+  }, [spoil]);
+
+  // jump to where the reader stopped
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current || !follow || !done.size || !nextId) return;
+    jumped.current = true;
+    setTimeout(() => goNext(false), 80);
+  }, [follow, done, nextId, goNext]);
+
+  // --- events inside the guide
+  useEffect(() => {
+    const doc = docRef.current;
+    if (!doc) return;
+    const onChange = (e: Event) => {
+      const c = e.target as HTMLInputElement;
+      if (!c.matches('input[data-c]')) return;
+      const id = c.dataset.c!;
+      persist([id], c.checked);
+      const ents = r.checkEntries[id];
+      if (c.checked && ents?.length) toast('Logged in the compendium: ' + ents.map((k) => comp.entries[k]?.name || k).join(', '));
+      if (c.checked && ls.get('wm:follow', true)) setTimeout(() => goNext(), 250);
+    };
+    const onClick = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      const pin = t.closest<HTMLElement>('.pinchip[data-pin]');
+      if (pin) {
+        e.preventDefault();
+        if (!mapApi.current) return;
+        if (matchMedia('(max-width:1099px)').matches) setSheet('map');
+        requestAnimationFrame(() => mapApi.current?.select(pin.dataset.pin!));
+        return;
+      }
+      const ent = t.closest<HTMLElement>('.entchip[data-entry]');
+      if (ent) {
+        e.preventDefault();
+        setDlgKey(ent.dataset.entry!);
+        return;
+      }
+      const sp = t.closest('.sp');
+      if (sp) sp.classList.toggle('on');
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const sp = (e.target as HTMLElement).closest('.sp');
+      if (sp && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        sp.classList.toggle('on');
+      }
+    };
+    doc.addEventListener('change', onChange);
+    doc.addEventListener('click', onClick);
+    doc.addEventListener('keydown', onKey);
+    return () => {
+      doc.removeEventListener('change', onChange);
+      doc.removeEventListener('click', onClick);
+      doc.removeEventListener('keydown', onKey);
+    };
+  }, [persist, r.checkEntries, comp.entries, toast, goNext]);
+
+  // --- map
+  useEffect(() => {
+    if (!hasMap || !mapEl.current) return;
+    const api = mountMap(mapEl.current, guide, {
+      isFound: (id) => pinFoundRef.current(id),
+      toggleFound: (pid) => {
+        const l = r.pinChecks[pid];
+        const on = !pinFoundRef.current(pid);
+        if (l?.length) persist(l, on);
+        else {
+          const cur = new Set(ls.get<string[]>('wm:pins:' + guide.id, []));
+          if (on) cur.add(pid);
+          else cur.delete(pid);
+          ls.set('wm:pins:' + guide.id, [...cur]);
+        }
+      },
+      onGo: (pid) => {
+        const b = docRef.current?.querySelector<HTMLElement>(`.pinchip[data-pin="${CSS.escape(pid)}"]`);
+        if (!b) return toast('No step links to this pin yet');
+        setSheet('');
+        b.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        (b.closest('.chk,p,li') || b).animate([{ background: 'color-mix(in srgb,#ff5a1f 30%,transparent)' }, { background: 'transparent' }], { duration: 1600 });
+      },
+    });
+    mapApi.current = api;
+    return () => {
+      api.destroy();
+      mapApi.current = null;
+    };
+  }, [hasMap, guide, r.pinChecks, persist, toast]);
+
+  // --- splits timers
+  useEffect(() => {
+    const doc = docRef.current;
+    if (!doc) return;
+    const apis = [...doc.querySelectorAll<HTMLElement>('.splits')].map((el) =>
+      mountSplits(el, r.splits[+el.dataset.s!], guide.id + ':' + el.dataset.s, toast, (a) => (activeSplit.current = a)),
+    );
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || !activeSplit.current || (e.target as HTMLElement).closest('input,textarea,select,button,[contenteditable]')) return;
+      e.preventDefault();
+      activeSplit.current.split();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      apis.forEach((a) => a.destroy());
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [r.splits, guide.id, toast]);
+
+  // --- contents highlight
+  useEffect(() => {
+    const heads = r.toc.map((t) => document.getElementById(t.id)).filter(Boolean) as HTMLElement[];
+    const onS = () => {
+      let cur = heads[0];
+      for (const h of heads) if (h.getBoundingClientRect().top < 140) cur = h;
+      if (cur) setActiveSec(cur.id);
+    };
+    onS();
+    addEventListener('scroll', onS, { passive: true });
+    return () => removeEventListener('scroll', onS);
+  }, [r.toc]);
+
+  // --- compendium dialog
+  useEffect(() => {
+    const d = dlgRef.current;
+    if (!d) return;
+    if (dlgKey && !d.open) d.showModal();
+    if (!dlgKey && d.open) d.close();
+  }, [dlgKey]);
+
+  async function toggleDlgEntry(key: string) {
+    const on = !hasEntry(key);
+    const here = (comp.linked[key] || []).filter((l) => l.gid === guide.id).map((l) => l.cid);
+    try {
+      await toggleEntry(supabaseBrowser(), comp, key, on);
+      if (here.length) {
+        const next = new Set(doneRef.current);
+        here.forEach((c) => (on ? next.add(c) : next.delete(c)));
+        setDone(next);
+      }
+      setManual((m) => {
+        const n = new Set(m);
+        if (on && !(comp.linked[key] || []).length) n.add(key);
+        if (!on) n.delete(key);
+        return n;
+      });
+      const elsewhere = (comp.linked[key] || []).filter((l) => l.gid !== guide.id).map((l) => l.gid + '|' + l.cid);
+      setDoneElsewhere((d) => {
+        const n = new Set(d);
+        elsewhere.forEach((x) => (on ? n.add(x) : n.delete(x)));
+        return n;
+      });
+    } catch (e) {
+      toast('Could not save: ' + (e as Error).message);
+    }
+  }
+
+  async function toggleLike() {
+    if (!signedIn) return router.push(`/login?next=/guides/${guide.id}`);
+    const on = !liked;
+    setLiked(on);
+    setLikes((n) => n + (on ? 1 : -1));
+    const sb = supabaseBrowser();
+    const { error } = on ? await sb.from('guide_votes').insert({ guide_id: guide.id }) : await sb.from('guide_votes').delete().eq('guide_id', guide.id);
+    if (error) {
+      setLiked(!on);
+      setLikes((n) => n + (on ? -1 : 1));
+      return toast('Could not save your vote');
+    }
+    toast(on ? 'Thanks: helpful guides rank higher' : 'Vote removed');
+  }
+
+  async function clearTicks() {
+    setDone(new Set());
+    if (!signedIn) ls.del(localKey);
+    else await supabaseBrowser().from('guide_progress').delete().eq('guide_id', guide.id);
+    toast('Your ticks for this guide were cleared');
+  }
+
+  const T = TYPES[meta.type];
+  const likeLabel = (
+    <>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" aria-hidden="true">
+        <path d="M7 11v9H4v-9zM7 11l4-8c1.7 0 2.6 1.2 2.3 2.8L12.8 9H19a2 2 0 012 2.3l-1.2 7A2 2 0 0117.8 20H7" />
+      </svg>
+      {liked ? 'You found this helpful' : 'Helpful'} · {likes}
+    </>
+  );
+  const dlgEntry = dlgKey ? comp.entries[dlgKey] : null;
+  const dlgOn = dlgKey ? hasEntry(dlgKey) : false;
+
+  return (
+    <>
+      <section className="ghead">
+        <div className="wrap">
+          <div className="crumb">
+            <Link href="/">Browse</Link> / <Link href={`/games/${game.id}`}>{game.name}</Link>
+          </div>
+          <h1>{guide.title}</h1>
+          <div className="row">
+            <span className="badge" style={{ ['--c' as string]: T.c }}>
+              {T.label}
+            </span>
+            <span>
+              by <b style={{ color: 'var(--ink)' }}>{meta.author}</b>
+            </span>
+            <span>Version {meta.version}</span>
+            <span>Updated {fmtDate(meta.updated_at)}</span>
+          </div>
+          {r.checks.length ? (
+            <>
+              <div className="prog">
+                <div className="bar">
+                  <b style={{ width: pct + '%' }} />
+                </div>
+                <span>
+                  {doneCount} of {r.checks.length} · {pct}%
+                </span>
+              </div>
+              <div className="next">
+                {nextId ? (
+                  <>
+                    <span>
+                      <b>Next step</b>
+                      {r.checkText[nextId]}
+                    </span>
+                    <button type="button" className="btn sm" onClick={() => goNext()}>
+                      Go to it
+                    </button>
+                  </>
+                ) : (
+                  <span>
+                    <b>All {r.checks.length} steps done.</b>Nice work.
+                  </span>
+                )}
+              </div>
+              {!signedIn ? (
+                <p className="note" style={{ margin: '10px 0 0' }}>
+                  Your ticks are saved in this browser. <Link href={`/login?next=/guides/${guide.id}`}>Sign in</Link> to keep them on every device.
+                </p>
+              ) : null}
+            </>
+          ) : null}
+          <div className="tools">
+            <button type="button" className="btn sm" aria-pressed={liked} onClick={toggleLike}>
+              {likeLabel}
+            </button>
+            {r.checks.length ? (
+              <button
+                type="button"
+                className="btn sm"
+                aria-pressed={follow}
+                title="Scroll to the next step each time you tick one"
+                onClick={() => {
+                  const f = !follow;
+                  setFollow(f);
+                  ls.set('wm:follow', f);
+                  if (f) goNext();
+                }}
+              >
+                Follow along: {follow ? 'on' : 'off'}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() => {
+                setSpoil(!spoil);
+                ls.set('wm:spoil', spoil ? 'hide' : 'show');
+              }}
+            >
+              {spoil ? 'Hide spoilers' : 'Show all spoilers'}
+            </button>
+            {r.checks.length ? (
+              <button type="button" className="btn sm" onClick={clearTicks}>
+                Clear my ticks
+              </button>
+            ) : null}
+            {meta.isMine ? (
+              <Link className="btn sm" href={`/write?edit=${guide.id}`}>
+                Edit guide
+              </Link>
+            ) : (
+              <Link className="btn sm" href={`/write?fork=${guide.id}`}>
+                Suggest an edit
+              </Link>
+            )}
+            {entryKeys.length ? (
+              <Link className="btn sm" href={`/games/${game.id}/compendium`}>
+                <span dangerouslySetInnerHTML={{ __html: BOOKSM }} /> Compendium{signedIn ? ` ${compCount}/${entryKeys.length}` : ''}
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <div className={`reader ${hasMap ? 'hasmap' : ''}`}>
+        <nav className={`toc ${sheet === 'toc' ? 'open' : ''}`} aria-label="Contents">
+          <h2>Contents</h2>
+          {r.toc.map((t) => {
+            const ids = t.lv === 1 ? r.sec[t.id] || [] : [];
+            const d = ids.filter((c) => done.has(c)).length;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className={`${t.lv === 2 ? 'l2' : ''} ${activeSec === t.id ? 'on' : ''}`}
+                onClick={() => {
+                  setSheet('');
+                  document.getElementById(t.id)?.scrollIntoView({ behavior: 'smooth' });
+                }}
+              >
+                <span>{t.text}</span>
+                {ids.length ? <small className={d === ids.length ? 'done' : ''}>{`${d}/${ids.length}`}</small> : null}
+              </button>
+            );
+          })}
+        </nav>
+        <article className="doc" ref={docRef}>
+          <div dangerouslySetInnerHTML={{ __html: r.html }} />
+          <div className="endlike">
+            <b>Was this guide helpful?</b>
+            <button type="button" className="btn" aria-pressed={liked} onClick={toggleLike}>
+              {likeLabel}
+            </button>
+          </div>
+        </article>
+        {hasMap ? (
+          <aside className={`mapside ${sheet === 'map' ? 'open' : ''}`} aria-label="Map">
+            <div className="shead">
+              <h2>Map</h2>
+              <button type="button" className="btn sm x" onClick={() => setSheet('')}>
+                Close
+              </button>
+            </div>
+            <div ref={mapEl} style={{ flex: 1, minHeight: 0, display: 'flex' }} />
+          </aside>
+        ) : null}
+      </div>
+
+      <div className="fab">
+        <button type="button" className="tocb" onClick={() => setSheet('toc')}>
+          Contents
+        </button>
+        {nextId ? (
+          <button type="button" onClick={() => goNext()}>
+            Next step
+          </button>
+        ) : null}
+        {hasMap ? (
+          <button type="button" onClick={() => setSheet('map')}>
+            Map
+          </button>
+        ) : null}
+        <button type="button" onClick={() => setSpoil(!spoil)}>
+          {spoil ? 'Hide spoilers' : 'Spoilers'}
+        </button>
+      </div>
+      <div className={`scrim ${sheet ? 'on' : ''}`} onClick={() => setSheet('')} />
+
+      <dialog id="dlg" ref={dlgRef} aria-label="Compendium entry" onClose={() => setDlgKey(null)} onClick={(e) => e.target === e.currentTarget && setDlgKey(null)}>
+        {dlgEntry ? (
+          <div className="dlg">
+            <span className="badge" style={{ ['--c' as string]: dlgEntry.color }}>
+              {dlgEntry.sectionName}
+            </span>
+            <h2>{dlgEntry.name}</h2>
+            <p className="mute">
+              {dlgEntry.category}
+              {dlgOn ? ' · collected' : ''}
+            </p>
+            {dlgEntry.location ? (
+              <p>
+                <b>Where:</b> {dlgEntry.location}
+              </p>
+            ) : null}
+            {dlgEntry.note ? <p>{dlgEntry.note}</p> : null}
+            <div className="acts">
+              {signedIn ? (
+                <button type="button" className={`btn ${dlgOn ? '' : 'pri'}`} onClick={() => toggleDlgEntry(dlgEntry.key)}>
+                  {dlgOn ? 'Collected: undo' : 'Mark collected'}
+                </button>
+              ) : (
+                <Link className="btn" href={`/login?next=/guides/${guide.id}`}>
+                  Sign in to track
+                </Link>
+              )}
+              <Link className="btn" href={`/games/${game.id}/compendium`}>
+                Open compendium
+              </Link>
+              <button type="button" className="btn" onClick={() => setDlgKey(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </dialog>
+      <div className={`toast ${toastMsg ? 'show' : ''}`} role="status" aria-live="polite">
+        {toastMsg}
+      </div>
+    </>
+  );
+}

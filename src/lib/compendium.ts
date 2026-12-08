@@ -1,0 +1,81 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { COMP_COLORS, render } from './format';
+import type { EntryInfo, GuideDoc } from './types';
+
+export type CompSection = { id: string; name: string; position: number; color: string; mine: boolean; entries: (EntryInfo & { mine: boolean })[] };
+export type Link = { gid: string; title: string; cid: string; text: string };
+export type CompData = {
+  sections: CompSection[];
+  entries: Record<string, EntryInfo>;
+  linked: Record<string, Link[]>;
+  /** keys of entries collected by this user, by a ticked linked step or by hand */
+  collected: string[];
+  /** entry keys ticked by hand */
+  manual: string[];
+  /** linked steps this user has ticked, as "guideId|checkId" */
+  done: string[];
+};
+
+/** Loads a game's compendium plus, for a signed-in user, what they have collected. */
+export async function loadCompendium(sb: SupabaseClient, gameId: string, userId?: string): Promise<CompData> {
+  const [{ data: secs }, { data: ents }] = await Promise.all([
+    sb.from('compendium_sections').select('id,name,position,created_by').eq('game_id', gameId).order('position').order('created_at'),
+    sb.from('compendium_entries').select('id,key,name,category,location,note,section_id,created_by').eq('game_id', gameId).order('created_at'),
+  ]);
+  const sections: CompSection[] = (secs || []).map((s, i) => ({ id: s.id, name: s.name, position: s.position, color: COMP_COLORS[i % COMP_COLORS.length], mine: !!userId && s.created_by === userId, entries: [] }));
+  const byId = new Map(sections.map((s) => [s.id, s]));
+  const entries: Record<string, EntryInfo> = {};
+  for (const e of ents || []) {
+    const s = byId.get(e.section_id);
+    if (!s) continue;
+    const info = { id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: s.id, sectionName: s.name, color: s.color };
+    entries[e.key] = info;
+    s.entries.push({ ...info, mine: !!userId && e.created_by === userId });
+  }
+  const linked: Record<string, Link[]> = {};
+  if (!sections.length) return { sections, entries, linked, collected: [], manual: [], done: [] };
+
+  const { data: guides } = await sb.from('guides').select('id,title,body,pins,images,map,game_id').eq('game_id', gameId).eq('status', 'published');
+  for (const g of (guides || []) as GuideDoc[]) {
+    if (!g.body.includes('@entry(')) continue;
+    const r = render(g);
+    for (const [key, cids] of Object.entries(r.entryChecks)) for (const cid of cids) (linked[key] ||= []).push({ gid: g.id, title: g.title, cid, text: r.checkText[cid] });
+  }
+  if (!userId) return { sections, entries, linked, collected: [], manual: [], done: [] };
+
+  const gids = [...new Set(Object.values(linked).flat().map((l) => l.gid))];
+  const [{ data: prog }, { data: man }] = await Promise.all([
+    gids.length ? sb.from('guide_progress').select('guide_id,check_id').eq('user_id', userId).in('guide_id', gids) : Promise.resolve({ data: [] as { guide_id: string; check_id: string }[] }),
+    sb.from('compendium_progress').select('entry_id').eq('user_id', userId),
+  ]);
+  const done = new Set((prog || []).map((p) => p.guide_id + '|' + p.check_id));
+  const manIds = new Set((man || []).map((m) => m.entry_id));
+  const manual = Object.values(entries).filter((e) => manIds.has(e.id)).map((e) => e.key);
+  const collected = Object.keys(entries).filter((k) => manual.includes(k) || (linked[k] || []).some((l) => done.has(l.gid + '|' + l.cid)));
+  return { sections, entries, linked, collected, manual, done: [...done] };
+}
+
+/**
+ * Collect or un-collect an entry for the signed-in user. Collecting ticks every guide step
+ * that logs it (or records a manual tick when no step does); un-collecting clears both.
+ */
+export async function toggleEntry(sb: SupabaseClient, data: Pick<CompData, 'entries' | 'linked'>, key: string, on: boolean) {
+  const e = data.entries[key];
+  const links = data.linked[key] || [];
+  if (on) {
+    if (links.length) {
+      const { error } = await sb.from('guide_progress').upsert(links.map((l) => ({ guide_id: l.gid, check_id: l.cid })), { onConflict: 'user_id,guide_id,check_id', ignoreDuplicates: true });
+      if (error) throw error;
+    } else {
+      const { error } = await sb.from('compendium_progress').upsert({ entry_id: e.id }, { onConflict: 'user_id,entry_id', ignoreDuplicates: true });
+      if (error) throw error;
+    }
+  } else {
+    const { error } = await sb.from('compendium_progress').delete().eq('entry_id', e.id);
+    if (error) throw error;
+    for (const l of links) {
+      const r = await sb.from('guide_progress').delete().eq('guide_id', l.gid).eq('check_id', l.cid);
+      if (r.error) throw r.error;
+    }
+  }
+}
