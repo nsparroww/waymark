@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/client';
-import { BOOKSM, fmtDate, render, TYPES } from '@/lib/format';
+import { BOOKSM, fmtDate, render, TRICK_LEVELS, TYPES } from '@/lib/format';
 import { toggleEntry, type CompData } from '@/lib/compendium';
 import { tipSite } from '@/lib/tips';
 import { GRADE_LABEL, localTrophyKey, sortTrophies, trophySection } from '@/lib/trophies';
@@ -290,6 +290,10 @@ export default function GuideReader({
   const troCount = trophies.filter((t) => hasTrophy(t.key)).length;
   const troTotal = troSec?.totals[''] || trophies.length;
   const [troOpen, setTroOpen] = useState(false);
+  // speedrun guides: the 100% tools (trophies, compendium, collectibles filter) are hidden
+  const isRun = meta.type === 'speedrun';
+  const showTro = trophies.length > 0 && !isRun;
+  const [trickList, setTrickList] = useState(false);
   const [troShow, setTroShow] = useState<Set<string>>(() => new Set());
   async function toggleTrophy(key: string) {
     if (signedIn) return toggleDlgEntry(key);
@@ -584,12 +588,30 @@ export default function GuideReader({
     };
   }, [hasMap, guide, r.pinChecks, persist, toast]);
 
-  // --- splits timers
+  // --- splits timers. "Route follows splits": each split scrolls the guide to the part named like the next segment
+  const [runFollow, setRunFollow] = useState(true);
+  const runFollowRef = useRef(true);
+  useEffect(() => {
+    const v = ls.get<boolean>('wm:runfollow', true);
+    runFollowRef.current = v;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage, read after hydration
+    setRunFollow(v);
+  }, []);
   useEffect(() => {
     const doc = docRef.current;
     if (!doc) return;
+    const norm = (t: string) => t.toLowerCase().replace(/[*_`\[\]()]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const heads = r.toc.map((t) => ({ id: t.id, n: norm(t.text) })).filter((t) => t.n);
+    const onSegment = (_i: number, name: string | null) => {
+      if (!runFollowRef.current || !name) return;
+      const n = norm(name);
+      if (!n) return;
+      const h = heads.find((t) => t.n === n) || heads.find((t) => t.n.includes(n) || n.includes(t.n));
+      const el = h && document.getElementById(h.id);
+      if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    };
     const apis = [...doc.querySelectorAll<HTMLElement>('.splits')].map((el) =>
-      mountSplits(el, r.splits[+el.dataset.s!], guide.id + ':' + el.dataset.s, toast, (a) => (activeSplit.current = a)),
+      mountSplits(el, r.splits[+el.dataset.s!], guide.id + ':' + el.dataset.s, toast, (a) => (activeSplit.current = a), { game: game.name, onSegment }),
     );
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || !activeSplit.current || (e.target as HTMLElement).closest('input,textarea,select,button,[contenteditable]')) return;
@@ -601,7 +623,7 @@ export default function GuideReader({
       apis.forEach((a) => a.destroy());
       document.removeEventListener('keydown', onKey);
     };
-  }, [r.splits, guide.id, toast]);
+  }, [r.splits, r.toc, guide.id, game.name, toast]);
 
   // --- phones: the mission you are in (slim bar under the header) and "continue where you left off"
   const [pastHead, setPastHead] = useState(false);
@@ -776,6 +798,27 @@ export default function GuideReader({
             <button type="button" className="btn sm hide-s" onClick={() => print()}>
               ⎙ Print / PDF
             </button>
+            {r.splits.length && r.toc.length ? (
+              <button
+                type="button"
+                className="btn sm"
+                aria-pressed={runFollow}
+                title="Each time you split, scroll to the part of the guide named like the next segment"
+                onClick={() => {
+                  const v = !runFollow;
+                  setRunFollow(v);
+                  runFollowRef.current = v;
+                  ls.set('wm:runfollow', v);
+                }}
+              >
+                Route follows splits: {runFollow ? 'on' : 'off'}
+              </button>
+            ) : null}
+            {r.tricks.length ? (
+              <button type="button" className="btn sm" onClick={() => setTrickList(true)}>
+                ⚡ Tricks · {r.tricks.length}
+              </button>
+            ) : null}
             {r.missables.length ? (
               <button type="button" className="btn sm missbtn" onClick={() => setMissList(true)}>
                 ⚠ Missables · {r.missables.length}
@@ -836,12 +879,12 @@ export default function GuideReader({
                 </button>
               ) : null
             )}
-            {trophies.length ? (
+            {showTro ? (
               <button type="button" className="btn sm" onClick={() => setTroOpen(true)}>
                 🏆 Trophies · {troCount}/{troTotal}
               </button>
             ) : null}
-            {entryKeys.length ? (
+            {entryKeys.length && !isRun ? (
               <Link className="btn sm" href={`/games/${game.id}/compendium`}>
                 <span dangerouslySetInnerHTML={{ __html: BOOKSM }} /> Compendium{signedIn ? ` ${compCount}/${entryKeys.length}` : ''}
               </Link>
@@ -849,9 +892,11 @@ export default function GuideReader({
           </div>
           {showFilt ? (
             <div className="filters" role="group" aria-label="Filter the steps">
-              <button type="button" className="chip" aria-pressed={filt.coll} onClick={() => setF({ ...filt, coll: !filt.coll })}>
-                Collectibles only
-              </button>
+              {isRun ? null : (
+                <button type="button" className="chip" aria-pressed={filt.coll} onClick={() => setF({ ...filt, coll: !filt.coll })}>
+                  Collectibles only
+                </button>
+              )}
               <button type="button" className="chip" aria-pressed={filt.hideDone} onClick={() => setF({ ...filt, hideDone: !filt.hideDone })}>
                 Hide done steps
               </button>
@@ -976,7 +1021,7 @@ export default function GuideReader({
             Map
           </button>
         ) : null}
-        {trophies.length ? (
+        {showTro ? (
           <button type="button" onClick={() => setTroOpen(true)} aria-label={`Trophies, ${troCount} of ${troTotal}`}>
             🏆 {troCount}/{troTotal}
           </button>
@@ -1196,6 +1241,35 @@ export default function GuideReader({
                   </li>
                 );
               })}
+            </ul>
+          </div>
+        </div>
+      ) : null}
+      {trickList ? (
+        <div className="edmodal" role="dialog" aria-modal="true" aria-label="Tricks in this route" onClick={(e) => e.target === e.currentTarget && setTrickList(false)}>
+          <div className="edbox steppanel">
+            <div className="sheet-h">
+              <b>Tricks · {r.tricks.length}</b>
+              <button type="button" className="x" onClick={() => setTrickList(false)} aria-label="Close">
+                ×
+              </button>
+            </div>
+            <ul className="misslist tricklist">
+              {r.tricks.map((t) => (
+                <li key={t.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTrickList(false);
+                      setTimeout(() => jumpTo(t.id), 50);
+                    }}
+                  >
+                    <small>{t.sec ? secName(t.sec) : 'Before you start'}</small>
+                    <span>{t.name}</span>
+                    {t.level ? <em className={`tlv ${t.level}`}>{TRICK_LEVELS[t.level]}</em> : null}
+                  </button>
+                </li>
+              ))}
             </ul>
           </div>
         </div>

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { CATS, COMP_COLORS, render, TYPES } from '@/lib/format';
 import { mountMap } from '@/lib/map-dom';
 import { mountSplits } from '@/lib/splits-dom';
+import { lssToSplits } from '@/lib/livesplit';
 import { saveGuide } from './actions';
 import GamePicker, { type PickGame } from '@/components/GamePicker';
 import { mediaUrl } from '@/lib/media';
@@ -47,15 +48,33 @@ A conclusion that joins two canon facts. Name both.
 Speculation, with evidence for and against.
 :::`,
   speedrun: `# Category and rules
-Category name, timing rules, version.
-:::splits Category name, author PB
+:::run Any%
+Category: Any%
+Platform: PS5
+Version: 1.00
+Timing: Starts on gaining control, ends on the last input
+PB: 1:23:45.67 | https://www.youtube.com/watch?v=…
+Leaderboard: https://www.speedrun.com/…
+:::
+Rules, setup and settings to change before you start.
+:::splits Any%
 First segment | 1:00.00
 Second segment | 2:30.00
 Final segment | 4:10.00
 :::
-# Segments
-## First segment
-Inputs, tricks, and the safe backup if you miss them.`,
+# First segment
+Name each section like a split: the guide scrolls to it when you split.
+- [ ] Route step
+:::trick Trick name
+Difficulty: hard
+Video: https://www.youtube.com/watch?v=…
+Backup: The slower, safe way if you miss it.
+Inputs and the setup for the trick.
+:::
+# Second segment
+- [ ] Route step
+# Final segment
+- [ ] Route step`,
   collect: `# Overview
 How many there are and which ones are missable.
 # Area name
@@ -108,6 +127,7 @@ export default function Editor({
   const mapRef = useRef<HTMLDivElement>(null);
   const imgIn = useRef<HTMLInputElement>(null);
   const mapIn = useRef<HTMLInputElement>(null);
+  const lssIn = useRef<HTMLInputElement>(null);
 
   const toast = useCallback((m: string) => {
     setToastMsg(m);
@@ -275,7 +295,7 @@ export default function Editor({
     router.refresh();
   }
 
-  const TB = ['Section', 'Sub-heading', 'Bold', 'Checklist', 'Spoiler', 'Inline spoiler', 'Tip', 'Missable', 'Canon', 'Theory', 'Splits', 'Image', 'Map pin', 'Compendium link'] as const;
+  const TB = ['Section', 'Sub-heading', 'Bold', 'Checklist', 'Spoiler', 'Inline spoiler', 'Tip', 'Missable', 'Canon', 'Theory', 'Splits', 'Run card', 'Trick', 'LiveSplit file', 'Image', 'Map pin', 'Compendium link'] as const;
   function tool(k: (typeof TB)[number]) {
     if (k === 'Section') ins('# ', 'Chapter title', '', true);
     else if (k === 'Sub-heading') ins('## ', 'Boss: Name', '', true);
@@ -288,6 +308,9 @@ export default function Editor({
     else if (k === 'Canon') ins(':::canon Source\n', 'What the game states', '\n:::\n', true);
     else if (k === 'Theory') ins(':::theory\n', 'Speculation, with evidence', '\n:::\n', true);
     else if (k === 'Splits') ins(':::splits Category name\n', 'Segment one | 1:00.00\nSegment two | 2:30.00', '\n:::\n', true);
+    else if (k === 'Run card') ins(':::run Any%\n', 'Category: Any%\nPlatform: PS5\nVersion: 1.00\nTiming: RTA\nPB: 1:23:45.67 | https://video link\nLeaderboard: https://www.speedrun.com/…', '\n:::\n', true);
+    else if (k === 'Trick') ins(':::trick Trick name\n', 'Difficulty: medium\nVideo: https://video link\nBackup: The safe way if you miss it\nHow to do it.', '\n:::\n', true);
+    else if (k === 'LiveSplit file') lssIn.current?.click();
     else if (k === 'Image') imgIn.current?.click();
     else if (k === 'Map pin') setTab('map');
     else setPicker((p) => !p);
@@ -476,6 +499,22 @@ export default function Editor({
             />
             <input
               type="file"
+              ref={lssIn}
+              accept=".lss,application/xml,text/xml"
+              hidden
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                if (file.size > 5_000_000) return toast('That file is too big for a LiveSplit file');
+                const got = lssToSplits(await file.text());
+                if (!got) return toast('Could not read that file. Pick a LiveSplit .lss file.');
+                ins(got.block + '\n', '', '', true);
+                toast(`Added ${got.count} splits from LiveSplit`);
+              }}
+            />
+            <input
+              type="file"
               ref={imgIn}
               accept="image/png,image/jpeg,image/webp,image/gif"
               multiple
@@ -504,7 +543,9 @@ export default function Editor({
                       ['> text', 'Tip'],
                       [':::warn Missable\ntext\n:::', 'Missable warning'],
                       [':::canon Source\ntext\n:::', 'Canon, inferred or theory label for lore'],
-                      [':::splits Title\nSegment | 1:23.45\n:::', 'Speedrun splits with a live timer (times are cumulative)'],
+                      [':::splits Title\nSegment | 1:23.45\n:::', 'Speedrun splits with a live timer (times are cumulative). Name your # sections like the segments and the guide follows the run.'],
+                      [':::run Any%\nCategory: Any%\nPlatform: PS5\nPB: 1:23:45.67 | video link\nLeaderboard: link\n:::', 'Run card: category, platform, version, timing, your PB and the leaderboard'],
+                      [':::trick Name\nDifficulty: hard\nVideo: link\nBackup: safe way\nHow to do it\n:::', 'A trick: difficulty (easy, medium, hard, frame), video and backup. Listed under ⚡ Tricks'],
                       ['@pin(p1)', 'Link to a map pin'],
                       ['@entry(grey-heron)', 'Link a compendium entry; ticking the step logs it'],
                       ['[text](https://…)', 'Link'],

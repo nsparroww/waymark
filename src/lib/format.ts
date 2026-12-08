@@ -39,6 +39,14 @@ export const BOOKSM =
 const CALL: Record<string, string> = { canon: 'Canon', inferred: 'Inferred', theory: 'Theory', tip: 'Tip', warn: 'Missable' };
 
 export type SplitRow = { name: string; pb: number | null };
+export type RunCard = { fields: { k: string; v: string }[]; pb: number | null; video: string | null; board: string | null };
+export type TrickLevel = 'easy' | 'medium' | 'hard' | 'frame';
+export const TRICK_LEVELS: Record<TrickLevel, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard', frame: 'Frame-perfect' };
+const url = (s: string) => (/^https:\/\/[^\s"'<>]+$/i.test(s.trim()) ? s.trim() : null);
+const level = (s: string): TrickLevel | null => {
+  const t = s.toLowerCase();
+  return /frame/.test(t) ? 'frame' : /hard|difficult/.test(t) ? 'hard' : /med/.test(t) ? 'medium' : /easy|simple/.test(t) ? 'easy' : null;
+};
 export type Rendered = {
   html: string;
   toc: { id: string; lv: number; text: string }[];
@@ -52,6 +60,10 @@ export type Rendered = {
   tags: string[];
   sec: Record<string, string[]>;
   splits: { title: string; rows: SplitRow[] }[];
+  /** speedrun: the :::run card (category, platform, PB…), if the guide has one */
+  run: RunCard | null;
+  /** speedrun: every :::trick box, in order, with its difficulty and the mission it sits in */
+  tricks: { id: string; name: string; level: TrickLevel | null; sec: string | null }[];
   /** every Missable box, in order, with the mission (level-1 heading) it sits in */
   missables: { id: string; text: string; sec: string | null }[];
 };
@@ -123,6 +135,43 @@ function fx(type: string, arg: string, inner: string[], ctx: Ctx) {
       return `<aside class="call warn" id="${id}"><b>${CALL[type]}</b>${cite}${block(inner, ctx, false)}</aside>`;
     }
     return `<aside class="call ${type}"><b>${CALL[type]}</b>${cite}${block(inner, ctx, false)}</aside>`;
+  }
+  if (type === 'run') {
+    // one Key: value per line. PB: 1:23:45.67 | video link. Leaderboard: link. Anything else is shown as a field
+    const card: RunCard = { fields: [], pb: null, video: null, board: null };
+    for (const l of inner) {
+      const m = l.match(/^\s*([\w %/.-]{1,24}?)\s*:\s*(.+)$/);
+      if (!m) continue;
+      const k = m[1].trim(), v = m[2].trim(), kl = k.toLowerCase();
+      if (/^(leaderboard|board|src|speedrun\.com)$/.test(kl)) card.board = url(v);
+      else if (/^(pb|personal best|best time|time)$/.test(kl)) {
+        const [t, link] = v.split('|').map((x) => x.trim());
+        card.pb = parseT(t);
+        card.video = link ? url(link) : null;
+      } else if (/^(video|vod|run video)$/.test(kl)) card.video = url(v);
+      else card.fields.push({ k: k.slice(0, 24), v: v.slice(0, 80) });
+    }
+    if (!ctx.run) ctx.run = card;
+    const items = card.fields.map((f) => `<div><dt>${esc(f.k)}</dt><dd>${inl(f.v, ctx)}</dd></div>`).join('');
+    const pb = card.pb != null ? `<div class="runpb"><dt>Author’s best</dt><dd>${fmtT(card.pb)}${card.video ? ` <a href="${esc(card.video)}" target="_blank" rel="noopener nofollow">▶ Watch the run</a>` : ''}</dd></div>` : '';
+    const board = card.board ? `<a class="btn sm" href="${esc(card.board)}" target="_blank" rel="noopener nofollow">🏁 Leaderboard</a>` : '';
+    return `<aside class="runcard"><b class="runh">${arg ? inl(arg, ctx) : 'The run'}</b><dl>${items}${pb}</dl>${board}</aside>`;
+  }
+  if (type === 'trick') {
+    // :::trick Name, then optional Difficulty: / Video: / Backup: lines, then how to do it
+    let lv: TrickLevel | null = null, video: string | null = null;
+    const backup: string[] = [], body: string[] = [];
+    for (const l of inner) {
+      const m = l.match(/^\s*(difficulty|level|video|vod|backup|fallback|if you miss it)\s*:\s*(.*)$/i);
+      if (!m) body.push(l);
+      else if (/^(difficulty|level)$/i.test(m[1])) lv = level(m[2]);
+      else if (/^(video|vod)$/i.test(m[1])) video = url(m[2]);
+      else backup.push(m[2]);
+    }
+    const name = (arg || 'Trick').replace(/[*|`]/g, '').trim();
+    const id = uid(ctx, 't-' + slug(name));
+    ctx.tricks.push({ id, name, level: lv, sec: ctx.cur });
+    return `<aside class="trick" id="${id}"><div class="trickh"><b>⚡ ${inl(arg || 'Trick', ctx)}</b>${lv ? `<span class="tlv ${lv}">${TRICK_LEVELS[lv]}</span>` : ''}${video ? `<a href="${esc(video)}" target="_blank" rel="noopener nofollow">▶ Video</a>` : ''}</div>${block(body, ctx, false)}${backup.length ? `<div class="backup"><b>If you miss it</b>${block(backup, ctx, false)}</div>` : ''}</aside>`;
   }
   if (type === 'splits') {
     const rows = inner
@@ -262,13 +311,15 @@ export function render(g: GuideDoc, entries: Record<string, EntryInfo> = {}): Re
     tags: [],
     sec: {},
     splits: [],
+    run: null,
+    tricks: [],
     missables: [],
     cur: null,
     ids: {},
   };
   ctx.html = block(String(g.body || '').split(/\r?\n/), ctx, true);
-  const { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, checkTags, tags, sec, splits, missables } = ctx;
-  return { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, checkTags, tags, sec, splits, missables };
+  const { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, checkTags, tags, sec, splits, run, tricks, missables } = ctx;
+  return { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, checkTags, tags, sec, splits, run, tricks, missables };
 }
 
 /** Stats stored with a guide so lists never need the body. */
