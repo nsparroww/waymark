@@ -183,6 +183,7 @@ export default function PlayClient({
           setUnv(false);
           setSpot(null);
           if (res.reused && res.entries?.length) setEntries((e) => e.map((x) => (x.key === res.entries![0].key ? res.entries![0] : x)));
+          setMode(null);
           toast(res.reused ? 'Already in the compendium, linked this step to it' : `Added to the compendium${res.entries?.[0]?.unverified ? ' (unverified)' : ''}`);
         }
       } else if (mode === 'paste') {
@@ -199,7 +200,8 @@ export default function PlayClient({
         if (apply(res, { text: add, label: MODES.find((x) => x.k === mode)!.label.toLowerCase() })) {
           setText('');
           setUnv(false);
-          if (mode === 'mission') setMode('step');
+          // done: close the panel; the bar below opens it again for the next one
+          setMode(null);
         }
       }
     } finally {
