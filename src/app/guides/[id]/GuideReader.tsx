@@ -12,7 +12,7 @@ import { loadStepInfo, type StepInfo } from '@/lib/feedback';
 import { GuideFix, StepPanel } from '@/components/Feedback';
 import StepMap from '@/components/StepMap';
 import FollowButton from '@/components/FollowButton';
-import MapView, { type GameMap, type MapPin } from '@/components/MapView';
+import type { GameMap, MapPin } from '@/components/MapView';
 import { isStepPin, STEP_COLOR } from '@/lib/steppins';
 
 type Meta = { type: GuideType; version: number; updated_at: string; like_count: number; author: string; authorId?: string | null; isMine: boolean };
@@ -96,11 +96,9 @@ export default function GuideReader({
   const [sheet, setSheet] = useState<'' | 'toc' | 'map'>('');
   const [activeSec, setActiveSec] = useState(r.toc[0]?.id);
   const [toastMsg, setToastMsg] = useState('');
-  const [dlgKey, setDlgKey] = useState<string | null>(null);
   const docRef = useRef<HTMLElement>(null);
   const mapEl = useRef<HTMLDivElement>(null);
   const mapApi = useRef<MapApi | null>(null);
-  const dlgRef = useRef<HTMLDialogElement>(null);
   const activeSplit = useRef<SplitApi | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -492,7 +490,9 @@ export default function GuideReader({
       const ent = t.closest<HTMLElement>('.entchip[data-entry]');
       if (ent) {
         e.preventDefault();
-        setDlgKey(ent.dataset.entry!);
+        // the item's own page (its map spot, details, collected); it offers a way back here
+        sessionStorage.setItem('wm:from-guide', guide.id);
+        router.push(`/games/${game.id}/compendium/${ent.dataset.entry}?from=${guide.id}`);
         return;
       }
       const sp = t.closest('.sp');
@@ -513,7 +513,7 @@ export default function GuideReader({
       doc.removeEventListener('click', onClick);
       doc.removeEventListener('keydown', onKey);
     };
-  }, [persist, r.checkEntries, r.checkText, comp.entries, toast, goNext, checkSkipped, stepPins]);
+  }, [persist, r.checkEntries, r.checkText, comp.entries, toast, goNext, checkSkipped, stepPins, router, game.id, guide.id]);
 
   // --- map
   useEffect(() => {
@@ -578,14 +578,6 @@ export default function GuideReader({
     return () => removeEventListener('scroll', onS);
   }, [r.toc]);
 
-  // --- compendium dialog
-  useEffect(() => {
-    const d = dlgRef.current;
-    if (!d) return;
-    if (dlgKey && !d.open) d.showModal();
-    if (!dlgKey && d.open) d.close();
-  }, [dlgKey]);
-
   async function toggleDlgEntry(key: string) {
     const on = !hasEntry(key);
     const here = (comp.linked[key] || []).filter((l) => l.gid === guide.id).map((l) => l.cid);
@@ -644,8 +636,6 @@ export default function GuideReader({
       {liked ? 'You found this helpful' : 'Helpful'} · {likes}
     </>
   );
-  const dlgEntry = dlgKey ? comp.entries[dlgKey] : null;
-  const dlgOn = dlgKey ? hasEntry(dlgKey) : false;
 
   return (
     <>
@@ -884,61 +874,6 @@ export default function GuideReader({
       </div>
       <div className={`scrim ${sheet ? 'on' : ''}`} onClick={() => setSheet('')} />
 
-      <dialog id="dlg" ref={dlgRef} aria-label="Compendium entry" onClose={() => setDlgKey(null)} onClick={(e) => e.target === e.currentTarget && setDlgKey(null)}>
-        {dlgEntry ? (
-          <div className="dlg">
-            <span className="badge" style={{ ['--c' as string]: dlgEntry.color }}>
-              {dlgEntry.sectionName}
-            </span>
-            <h2>{dlgEntry.name}</h2>
-            <p className="mute">
-              {dlgEntry.category}
-              {dlgOn ? ' · collected' : ''}
-            </p>
-            {dlgEntry.location ? (
-              <p>
-                <b>Where:</b> {dlgEntry.location}
-              </p>
-            ) : null}
-            {dlgEntry.note ? <p>{dlgEntry.note}</p> : null}
-            {gameMap && dlgEntry.x != null && dlgEntry.y != null ? (
-              <div className="dlgmap">
-                <MapView map={gameMap} pins={guidePins.some((p) => p.id === 'e:' + dlgEntry.key) ? guidePins : [...guidePins, { id: 'e:' + dlgEntry.key, x: dlgEntry.x, y: dlgEntry.y, label: dlgEntry.name, color: dlgEntry.color }]} focus={'e:' + dlgEntry.key} quiet />
-                <button
-                  type="button"
-                  className="linkbtn"
-                  onClick={() => {
-                    const k = dlgEntry.key;
-                    setDlgKey(null);
-                    setStepMap('e:' + k);
-                  }}
-                >
-                  ⤢ Bigger map
-                </button>
-              </div>
-            ) : gameMap ? (
-              <p className="mute small">Not on the map yet.</p>
-            ) : null}
-            <div className="acts">
-              {signedIn ? (
-                <button type="button" className={`btn ${dlgOn ? '' : 'pri'}`} onClick={() => toggleDlgEntry(dlgEntry.key)}>
-                  {dlgOn ? 'Collected: undo' : 'Mark collected'}
-                </button>
-              ) : (
-                <Link className="btn" href={`/login?next=/guides/${guide.id}`}>
-                  Sign in to track
-                </Link>
-              )}
-              <Link className="btn" href={`/games/${game.id}/compendium/${dlgEntry.key}`}>
-                Full details
-              </Link>
-              <button type="button" className="btn" onClick={() => setDlgKey(null)}>
-                Close
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </dialog>
       {missNow && !sheet && !panel ? (
         <div className="missalert" role="status">
           <span>

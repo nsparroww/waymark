@@ -229,8 +229,6 @@ details.spoil>div{padding-bottom:6px}
 .bk .acts{display:flex;flex-wrap:wrap;gap:8px}
 .entchip{display:inline-flex;align-items:center;gap:5px;border:1px solid color-mix(in srgb,var(--pc) 50%,transparent);background:color-mix(in srgb,var(--pc) 12%,var(--bg));border-radius:6px;padding:1px 9px 1px 6px;font-size:13.5px;font-weight:700;vertical-align:1px;white-space:nowrap;min-height:28px}
 .entchip svg{color:var(--pc)}
-dialog#dlg{border:0;border-radius:16px;padding:0;width:min(460px,calc(100% - 32px));background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgb(0 0 0/.35)}
-dialog#dlg::backdrop{background:rgb(0 0 0/.4)}
 .dlg{padding:22px}
 .dlg h2{font-size:28px;margin:10px 0 2px}
 .dlg p{margin:8px 0}
@@ -808,9 +806,6 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 /* compendium item on the map, in guides */
 .entpin{display:inline-flex;color:var(--pc);margin-left:1px}
 .entpin svg{width:12px;height:12px}
-.dlgmap{display:grid;gap:4px;margin:8px 0}
-.dlgmap .lmap{height:min(38svh,280px)}
-.dlgmap .linkbtn{justify-self:start;padding-left:0}
 
 /* spoiler-free mode (author option): missions the reader has not reached */
 .doc.sf:not(.sfready)>div>h2~h2,.doc.sf:not(.sfready)>div>h2~h2~*{visibility:hidden}
@@ -842,3 +837,4 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 .scrolljump svg{transition:rotate .2s}
 .scrolljump:focus-visible{outline:2px solid var(--blaze);outline-offset:2px}
 @media print{.scrolljump{display:none}}
+.backguide{display:inline-flex;align-items:center;min-height:44px;font-weight:700;text-decoration:none;color:var(--ink)}

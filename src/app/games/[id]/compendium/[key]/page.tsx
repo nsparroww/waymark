@@ -1,3 +1,4 @@
+import BackToGuide from './BackToGuide';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -22,6 +23,7 @@ export async function generateMetadata(props: PageProps<'/games/[id]/compendium/
 
 export default async function Page(props: PageProps<'/games/[id]/compendium/[key]'>) {
   const { id, key } = await props.params;
+  const from = (await props.searchParams).from;
   const { sb, user } = await currentUser();
   const { data: game } = await sb.from('games').select('id,name').eq('id', id).maybeSingle();
   if (!game) notFound();
@@ -29,9 +31,17 @@ export default async function Page(props: PageProps<'/games/[id]/compendium/[key
   const sec = comp.sections.find((s) => s.entries.some((e) => e.key === key));
   const entry = sec?.entries.find((e) => e.key === key);
   if (!sec || !entry) notFound();
+  // opened from a guide: offer the way back (only a guide this reader can see)
+  const fromId = typeof from === 'string' && /^[0-9a-f-]{36}$/i.test(from) ? from : null;
+  const { data: back } = fromId ? await sb.from('guides').select('id,title').eq('id', fromId).maybeSingle() : { data: null };
   return (
     <>
-      <div className="wrap crumb" style={{ paddingTop: 18 }}>
+      {back ? (
+        <div className="wrap" style={{ paddingTop: 14 }}>
+          <BackToGuide guideId={back.id} title={back.title} />
+        </div>
+      ) : null}
+      <div className="wrap crumb" style={{ paddingTop: back ? 8 : 18 }}>
         <Link href={`/games/${game.id}`}>{game.name}</Link> / <Link href={`/games/${game.id}/compendium?section=${sec.id}`}>{sec.name}</Link>
         {entry.category ? ` / ${entry.category}` : ''}
       </div>
