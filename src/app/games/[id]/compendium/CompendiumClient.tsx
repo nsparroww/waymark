@@ -357,6 +357,8 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
           sections={data.sections.map((s) => ({ id: s.id, name: s.name }))}
           subcats={subcats}
           deleteNote="Guide steps that link to it will show it as an unknown entry."
+          map={gameMap}
+          pins={mapPins}
           onClose={() => setEditing(null)}
           onSaved={(n) => {
             setEditing(null);

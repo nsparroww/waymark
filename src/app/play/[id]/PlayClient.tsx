@@ -713,6 +713,8 @@ export default function PlayClient({
           sections={sections}
           subcats={subcats}
           deleteNote="Steps that link to it will show it as an unknown entry."
+          map={gmap}
+          pins={pins}
           onClose={() => setEditingEntry(null)}
           onSaved={(n) => {
             setEntries((x) => x.map((v) => (v.id === n.id ? { ...v, ...n, x: n.x ?? null, y: n.y ?? null, unverified: !!n.unverified } : v)));

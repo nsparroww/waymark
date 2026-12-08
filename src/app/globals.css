@@ -423,7 +423,7 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 .mapsheet .mapview .mapbox{height:min(42svh,420px)}
 .mapempty p{margin:0 0 12px;font-size:15.5px}
 .spotrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.mappick{position:fixed;inset:0;z-index:95;background:var(--bg);display:flex;flex-direction:column;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+.mappick{position:fixed;inset:0;z-index:130;background:var(--bg);display:flex;flex-direction:column;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
 .mappick-h{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px}
 .mappick-h .x{border:0;background:none;font-size:28px;width:44px;height:44px;color:var(--mute)}
 .mappick .mapview{flex:1;display:flex;flex-direction:column;min-height:0}
@@ -593,3 +593,5 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 .lmap.placing .lpin-wrap:not(.new),.lmap.placing .marker-cluster{pointer-events:none}
 .lmap.placing .leaflet-container,.lmap.placing{cursor:crosshair}
 .nav a.navsearch{padding:0;width:42px;justify-content:center}
+.edpin{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.entpage-nomap{display:grid;gap:8px;justify-items:start;margin-bottom:14px}

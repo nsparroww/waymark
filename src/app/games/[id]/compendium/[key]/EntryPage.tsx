@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import MapView, { type GameMap } from '@/components/MapView';
 import EntryEditor, { type EditEntry } from '@/components/EntryEditor';
+import PlacePin, { savePin } from '@/components/PlacePin';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { toggleEntry, type CompData } from '@/lib/compendium';
 import { mediaUrl } from '@/lib/media';
@@ -19,6 +20,7 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
   const [on, setOn] = useState(data.collected.includes(e.key));
   const [editing, setEditing] = useState<EditEntry | null>(null);
   const [msg, setMsg] = useState('');
+  const [placing, setPlacing] = useState(false);
   const links = data.linked[e.key] || [];
   const i = sec.entries.findIndex((x) => x.key === e.key);
   const prev = sec.entries[i - 1],
@@ -128,7 +130,14 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
             </Link>
           </div>
         ) : (
-          <p className="mute small">{gameMap ? 'Not on the map yet.' : `${game.name} has no map yet.`}</p>
+          <div className="entpage-nomap">
+            <p className="mute small">{gameMap ? 'Not on the map yet.' : `${game.name} has no map yet.`}</p>
+            {gameMap ? (
+              <button type="button" className="btn pri sm" onClick={() => (userId ? setPlacing(true) : router.push(login))}>
+                📍 Add it to the map
+              </button>
+            ) : null}
+          </div>
         )}
         <nav className="entnav" aria-label={`More in ${sec.name}`}>
           {prev ? (
@@ -162,6 +171,19 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
         ) : null}
       </aside>
 
+      {placing && gameMap ? (
+        <PlacePin
+          map={gameMap}
+          name={e.name}
+          onClose={() => setPlacing(false)}
+          onPick={async (s) => {
+            const err = await savePin(e.id, s);
+            setPlacing(false);
+            setMsg(err || 'Added to the map');
+            if (!err) start(() => router.refresh());
+          }}
+        />
+      ) : null}
       {editing && userId ? (
         <EntryEditor
           entry={editing}
@@ -169,6 +191,7 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
           sections={data.sections.map((s) => ({ id: s.id, name: s.name }))}
           subcats={subcats}
           deleteNote="Guide steps that link to it will show it as an unknown entry."
+          map={gameMap}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);

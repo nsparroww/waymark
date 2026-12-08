@@ -10,6 +10,8 @@ import { mediaUrl } from '@/lib/media';
 import { cleanDetails, DETAIL_IDEAS, entryFields } from '@/lib/entries';
 import { useKeyboard } from '@/lib/useKeyboard';
 import type { Detail } from '@/lib/types';
+import type { GameMap, MapPin } from '@/components/MapView';
+import PlacePin, { savePin, type Spot } from '@/components/PlacePin';
 
 export type EditEntry = {
   id: string;
@@ -49,6 +51,8 @@ export default function EntryEditor({
   onDeleted,
   onClose,
   deleteNote,
+  map,
+  pins = [],
 }: {
   entry: EditEntry;
   userId: string;
@@ -59,11 +63,19 @@ export default function EntryEditor({
   onDeleted: (e: EditEntry) => void;
   onClose: () => void;
   deleteNote?: string;
+  /** the game's map, to place or move the entry's pin */
+  map?: GameMap | null;
+  /** other pins, shown while placing */
+  pins?: MapPin[];
 }) {
   useKeyboard();
   const [f, setF] = useState({ ...entry, details: entry.details?.length ? entry.details : [] });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [picking, setPicking] = useState(false);
+  const start: Spot | null = entry.x != null && entry.y != null ? { x: entry.x, y: entry.y } : null;
+  const [spot, setSpot] = useState<Spot | null>(start);
+  const moved = spot?.x !== start?.x || spot?.y !== start?.y;
   const fileRef = useRef<HTMLInputElement>(null);
   const set = (p: Partial<typeof f>) => setF((c) => ({ ...c, ...p }));
   const setDetail = (i: number, p: Partial<Detail>) => set({ details: f.details.map((d, j) => (j === i ? { ...d, ...p } : d)) });
@@ -105,10 +117,25 @@ export default function EntryEditor({
       .eq('id', entry.id)
       .select('*')
       .maybeSingle();
+    if (error) {
+      setBusy(false);
+      return setErr(/column|schema/i.test(error.message) ? 'The database needs the latest update (migration 0600) first.' : error.message);
+    }
+    if (!data) {
+      setBusy(false);
+      return setErr('Only the person who added this entry can change it.');
+    }
+    let row = data;
+    if (moved) {
+      const pinErr = await savePin(entry.id, spot);
+      if (pinErr) {
+        setBusy(false);
+        return setErr(pinErr);
+      }
+      row = { ...data, map_x: spot?.x ?? null, map_y: spot?.y ?? null };
+    }
     setBusy(false);
-    if (error) return setErr(/column|schema/i.test(error.message) ? 'The database needs the latest update (migration 0600) first.' : error.message);
-    if (!data) return setErr('Only the person who added this entry can change it.');
-    onSaved(rowToEditEntry(data));
+    onSaved(rowToEditEntry(row));
   }
 
   async function remove() {
@@ -170,6 +197,23 @@ export default function EntryEditor({
           <textarea rows={2} value={f.note} onChange={(e) => set({ note: e.target.value })} maxLength={300} />
         </label>
 
+        {map ? (
+          <div className="edf">
+            <span>On the map</span>
+            <div className="edpin">
+              <button type="button" className={'btn sm' + (spot ? '' : ' pri')} onClick={() => setPicking(true)} disabled={busy}>
+                {spot ? '📍 Move the pin' : '📍 Place on map'}
+              </button>
+              {spot ? (
+                <button type="button" className="linkbtn" onClick={() => setSpot(null)}>
+                  Remove from the map
+                </button>
+              ) : null}
+              {moved ? <span className="mute small">{spot ? 'New spot, saved when you tap Save.' : 'Removed when you tap Save.'}</span> : null}
+            </div>
+          </div>
+        ) : null}
+
         <div className="edf">
           <span>Picture</span>
           <div className="edpic">
@@ -228,6 +272,19 @@ export default function EntryEditor({
           </button>
         </div>
       </form>
+      {picking && map ? (
+        <PlacePin
+          map={map}
+          name={f.name.trim() || entry.name}
+          start={spot}
+          pins={pins.filter((p) => p.id !== entry.key)}
+          onClose={() => setPicking(false)}
+          onPick={(s) => {
+            setSpot(s);
+            setPicking(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
