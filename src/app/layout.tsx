@@ -1,3 +1,4 @@
+import ScrollJump from '@/components/ScrollJump';
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { followUpdates } from '@/lib/follows';
@@ -77,6 +78,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </div>
         </header>
         <main>{children}</main>
+        <ScrollJump />
         <footer>
           <div className="wrap">
             <div>
