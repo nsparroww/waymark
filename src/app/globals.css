@@ -482,7 +482,8 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 .playdock{bottom:var(--kb,0px)}
 .kb-open .playbar{display:none}
 .kb-open .playdock{padding-bottom:0}
-.kb-open .playdock .sheet{max-height:calc(var(--vvh,60vh) - 12px);border-bottom:0}
+.kb-open .playdock .sheet{max-height:calc(var(--vvh,60svh) - 8px);border-bottom:0;padding-top:8px;scroll-padding:12px}
+.kb-open .playdock .sheet-h{display:none}
 .kb-open .toast,.kb-open .play .toast{bottom:auto;top:calc(var(--vvt,0px) + 12px)}
 .sheet-err{margin:0;font-weight:700}
 .sheet select.bad{border-color:var(--behind);box-shadow:0 0 0 2px rgb(197 48 48/.2)}
