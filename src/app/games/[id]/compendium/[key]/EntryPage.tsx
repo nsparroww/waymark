@@ -4,7 +4,9 @@
 // that log it, and the rest of its category.
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
+import { ConfirmBox } from '@/components/Feedback';
+import { loadEntryTally, setVote, type Tally, type Vote } from '@/lib/feedback';
 import MapView, { type GameMap } from '@/components/MapView';
 import EntryEditor, { type EditEntry } from '@/components/EntryEditor';
 import PlacePin, { savePin } from '@/components/PlacePin';
@@ -21,6 +23,10 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
   const [editing, setEditing] = useState<EditEntry | null>(null);
   const [msg, setMsg] = useState('');
   const [placing, setPlacing] = useState(false);
+  const [conf, setConf] = useState<{ tally: Tally; mine: Vote | 0 }>({ tally: { ups: 0, downs: 0 }, mine: 0 });
+  useEffect(() => {
+    if (e.unverified) loadEntryTally(game.id, e.id, userId).then(setConf);
+  }, [e.unverified, e.id, game.id, userId]);
   const links = data.linked[e.key] || [];
   const i = sec.entries.findIndex((x) => x.key === e.key);
   const prev = sec.entries[i - 1],
@@ -77,6 +83,24 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
           </p>
         ) : null}
         {e.note ? <p>{e.note}</p> : null}
+        {e.unverified ? (
+          <ConfirmBox
+            tally={conf.tally}
+            mine={conf.mine}
+            signedIn={!!userId}
+            login={login}
+            what="it"
+            onVote={async (v) => {
+              const m = await setVote({ entryId: e.id }, v);
+              if (!m)
+                setConf(({ tally, mine }) => ({
+                  mine: v,
+                  tally: { ups: tally.ups - (mine === 1 ? 1 : 0) + (v === 1 ? 1 : 0), downs: tally.downs - (mine === -1 ? 1 : 0) + (v === -1 ? 1 : 0) },
+                }));
+              return m;
+            }}
+          />
+        ) : null}
         {e.details?.length ? (
           <dl className="edl entpage-dl">
             {e.details.map((d, k) => (

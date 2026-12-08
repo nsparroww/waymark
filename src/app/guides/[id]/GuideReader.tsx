@@ -8,6 +8,8 @@ import { toggleEntry, type CompData } from '@/lib/compendium';
 import { mountMap, type MapApi } from '@/lib/map-dom';
 import { mountSplits, type SplitApi } from '@/lib/splits-dom';
 import type { GuideDoc, GuideType } from '@/lib/types';
+import { loadStepInfo, type StepInfo } from '@/lib/feedback';
+import { GuideFix, StepPanel } from '@/components/Feedback';
 
 type Meta = { type: GuideType; version: number; updated_at: string; like_count: number; author: string; isMine: boolean };
 
@@ -39,6 +41,8 @@ export default function GuideReader({
   comp,
   initialProgress,
   initialLiked,
+  userId,
+  published = true,
 }: {
   guide: GuideDoc;
   meta: Meta;
@@ -46,6 +50,8 @@ export default function GuideReader({
   comp: CompData;
   initialProgress: string[] | null;
   initialLiked: boolean;
+  userId?: string;
+  published?: boolean;
 }) {
   const router = useRouter();
   const signedIn = initialProgress !== null;
@@ -156,6 +162,38 @@ export default function GuideReader({
     h.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
   }, []);
 
+  // --- comments, corrections and confirmations on each step
+  const [steps, setSteps] = useState<StepInfo>({ comments: {}, tally: {}, mine: {} });
+  const [guideFix, setGuideFix] = useState(false);
+  const [panel, setPanel] = useState<{ id: string; text: string; unverified: boolean } | null>(null);
+  useEffect(() => {
+    if (!published) return;
+    loadStepInfo(guide.id, userId).then(setSteps);
+  }, [guide.id, userId, published]);
+  useEffect(() => {
+    const doc = docRef.current;
+    if (!doc || !published) return;
+    doc.querySelectorAll<HTMLInputElement>('input[data-c]').forEach((c) => {
+      const li = c.closest('li');
+      if (!li) return;
+      const id = c.dataset.c!;
+      let b = li.querySelector<HTMLButtonElement>(':scope > .stepact');
+      if (!b) {
+        b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'stepact';
+        b.dataset.step = id;
+        li.classList.add('has-act');
+        li.appendChild(b);
+      }
+      const n = steps.comments[id] || 0;
+      const t = steps.tally[id];
+      const unv = !!li.querySelector('.unv');
+      b.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>${n ? `<b>${n}</b>` : ''}${unv && t ? `<i>✓${t.ups} ✗${t.downs}</i>` : ''}`;
+      b.setAttribute('aria-label', `Comments${n ? ` (${n})` : ''}, confirm or suggest a correction`);
+    });
+  }, [steps, published, r.html]);
+
   // --- reflect state into the rendered guide
   useEffect(() => {
     const doc = docRef.current;
@@ -229,6 +267,14 @@ export default function GuideReader({
         requestAnimationFrame(() => mapApi.current?.select(pin.dataset.pin!));
         return;
       }
+      const act = t.closest<HTMLElement>('.stepact[data-step]');
+      if (act) {
+        e.preventDefault();
+        const li = act.closest('li');
+        const id = act.dataset.step!;
+        setPanel({ id, text: r.checkText[id] || li?.querySelector('.chk span')?.textContent || '', unverified: !!li?.querySelector('.unv') });
+        return;
+      }
       const ent = t.closest<HTMLElement>('.entchip[data-entry]');
       if (ent) {
         e.preventDefault();
@@ -253,7 +299,7 @@ export default function GuideReader({
       doc.removeEventListener('click', onClick);
       doc.removeEventListener('keydown', onKey);
     };
-  }, [persist, r.checkEntries, comp.entries, toast, goNext]);
+  }, [persist, r.checkEntries, r.checkText, comp.entries, toast, goNext]);
 
   // --- map
   useEffect(() => {
@@ -484,9 +530,11 @@ export default function GuideReader({
                 </Link>
               </>
             ) : (
-              <Link className="btn sm" href={`/write?fork=${guide.id}`}>
-                Suggest an edit
-              </Link>
+              published ? (
+                <button type="button" className="btn sm" onClick={() => setGuideFix(true)}>
+                  Suggest a correction
+                </button>
+              ) : null
             )}
             {entryKeys.length ? (
               <Link className="btn sm" href={`/games/${game.id}/compendium`}>
@@ -598,6 +646,30 @@ export default function GuideReader({
           </div>
         ) : null}
       </dialog>
+      {guideFix ? (
+        <GuideFix guideId={guide.id} userId={userId} login={`/login?next=${encodeURIComponent(`/guides/${guide.id}`)}`} forkHref={`/write?fork=${guide.id}`} onClose={() => setGuideFix(false)} />
+      ) : null}
+      {panel ? (
+        <StepPanel
+          guideId={guide.id}
+          checkId={panel.id}
+          text={panel.text}
+          unverified={panel.unverified}
+          userId={userId}
+          isAuthor={meta.isMine}
+          tally={steps.tally[panel.id] || { ups: 0, downs: 0 }}
+          mine={steps.mine[panel.id] || 0}
+          login={`/login?next=${encodeURIComponent(`/guides/${guide.id}#${panel.id}`)}`}
+          onClose={() => setPanel(null)}
+          onChange={(p) =>
+            setSteps((s) => ({
+              comments: p.comments !== undefined ? { ...s.comments, [panel.id]: p.comments } : s.comments,
+              tally: p.tally ? { ...s.tally, [panel.id]: p.tally } : s.tally,
+              mine: p.mine !== undefined ? { ...s.mine, [panel.id]: p.mine as 1 | -1 } : s.mine,
+            }))
+          }
+        />
+      ) : null}
       <div className={`toast ${toastMsg ? 'show' : ''}`} role="status" aria-live="polite">
         {toastMsg}
       </div>

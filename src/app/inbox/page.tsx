@@ -1,0 +1,46 @@
+import Link from 'next/link';
+import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
+import { currentUser } from '@/lib/supabase/server';
+import InboxClient, { type Suggestion, type RecentComment, type Sent } from './InboxClient';
+
+export const metadata: Metadata = { title: 'Inbox' };
+
+export default async function InboxPage() {
+  const { sb, user } = await currentUser();
+  if (!user) redirect('/login?next=/inbox');
+  const { data: mine } = await sb.from('guides').select('id,title').eq('author_id', user.id).limit(500);
+  const ids = (mine || []).map((g) => g.id);
+  const titles = Object.fromEntries((mine || []).map((g) => [g.id, g.title as string]));
+  const none = { data: [], error: null };
+  const [sug, cmt, sent] = await Promise.all([
+    ids.length
+      ? sb.from('guide_suggestions').select('id,guide_id,check_id,step_text,body,status,created_at,author:profiles(username)').in('guide_id', ids).order('created_at', { ascending: false }).limit(200)
+      : Promise.resolve(none),
+    ids.length
+      ? sb.from('step_comments').select('id,guide_id,check_id,body,created_at,author:profiles(username)').in('guide_id', ids).neq('user_id', user.id).order('created_at', { ascending: false }).limit(30)
+      : Promise.resolve(none),
+    sb.from('guide_suggestions').select('id,guide_id,check_id,step_text,body,status,created_at,guide:guides(title)').eq('user_id', user.id).order('created_at', { ascending: false }).limit(50),
+  ]);
+  const missing = [sug, cmt, sent].some((r) => r.error && /relation|schema cache|does not exist/i.test(r.error.message));
+  const name = (a: unknown) => (a as { username: string } | null)?.username || 'deleted user';
+
+  return (
+    <div className="wrap inbox">
+      <h1>Inbox</h1>
+      {missing ? (
+        <p className="err danger">The site database needs its latest update (migration 0700) before the inbox works.</p>
+      ) : (
+        <InboxClient
+          suggestions={((sug.data || []) as Record<string, unknown>[]).map((s) => ({ ...(s as unknown as Suggestion), username: name(s.author), title: titles[s.guide_id as string] || 'Guide' }))}
+          comments={((cmt.data || []) as Record<string, unknown>[]).map((c) => ({ ...(c as unknown as RecentComment), username: name(c.author), title: titles[c.guide_id as string] || 'Guide' }))}
+          sent={((sent.data || []) as Record<string, unknown>[]).map((s) => ({ ...(s as unknown as Sent), title: (s.guide as { title: string } | null)?.title || 'Guide' }))}
+          hasGuides={ids.length > 0}
+        />
+      )}
+      <p className="mute small">
+        Readers can comment on any step, and send you a correction from the comment button next to it. <Link href="/write">Write a guide</Link>
+      </p>
+    </div>
+  );
+}

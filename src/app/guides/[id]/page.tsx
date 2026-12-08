@@ -50,6 +50,8 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
       comp={comp}
       initialProgress={user ? (prog.data || []).map((r) => r.check_id) : null}
       initialLiked={!!vote.data}
+      userId={user?.id}
+      published={g.status === 'published'}
       />
     </>
   );

@@ -15,7 +15,11 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const { profile } = await currentUser();
+  const { sb, user, profile } = await currentUser();
+  // open corrections readers sent about this user's guides (0 until migration 0700 has run)
+  const inbox = user
+    ? ((await sb.from('guide_suggestions').select('id,guides!inner(author_id)', { count: 'exact', head: true }).eq('status', 'open').eq('guides.author_id', user.id)).count ?? 0)
+    : 0;
   return (
     <html lang="en" className={`${display.variable} ${body.variable} ${mono.variable}`}>
       <body>
@@ -36,6 +40,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   <path d="M20 20l-4-4" />
                 </svg>
               </Link>
+              {profile ? (
+                <Link href="/inbox" className="navsearch navinbox" aria-label={`Inbox${inbox ? `, ${inbox} new` : ''}`} title="Inbox">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 13l3-8h12l3 8v6H3z" />
+                    <path d="M3 13h5l1 2h6l1-2h5" />
+                  </svg>
+                  {inbox ? <b className="navbadge">{inbox > 99 ? '99+' : inbox}</b> : null}
+                </Link>
+              ) : null}
               <Link href="/games" className="hide-s">
                 Games
               </Link>
