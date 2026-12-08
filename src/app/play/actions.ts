@@ -311,6 +311,28 @@ export async function publishDraft(id: string): Promise<PlayResult> {
   return {};
 }
 
+/** Deletes one of your guides for good, with its photos. Compendium entries stay: they belong to the game. */
+export async function deleteGuide(id: string): Promise<{ error?: string; gameId?: string }> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Guide not found.' };
+  const { error, count } = await sb.from('guides').delete({ count: 'exact' }).eq('id', id);
+  if (error) return { error: error.message };
+  if (!count) return { error: 'Only the author can delete this guide.' };
+  // photos only this guide used (a compendium entry may share one picked from the inbox)
+  const paths = Object.values(g.images || {}).filter((p) => p.startsWith(user.id + '/'));
+  if (paths.length) {
+    const { data: used } = await sb.from('compendium_entries').select('image').in('image', paths);
+    const keep = new Set((used || []).map((r) => r.image));
+    const gone = paths.filter((p) => !keep.has(p));
+    if (gone.length) await sb.storage.from('guide-media').remove(gone);
+  }
+  revalidatePath('/');
+  revalidatePath(`/games/${g.game_id}`);
+  return { gameId: g.game_id };
+}
+
 /** Takes a published guide back to a private draft. */
 export async function unpublishGuide(id: string): Promise<PlayResult> {
   const { sb, user } = await currentUser();

@@ -17,7 +17,7 @@ import { useKeyboard } from '@/lib/useKeyboard';
 import { mediaUrl } from '@/lib/media';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import ShotInbox, { loadShots, type Shot } from './ShotInbox';
-import { addCollectible, addImage, createEntry, appendLines, editBody, pasteNotes, placeEntry, publishDraft, unpublishGuide, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
+import { addCollectible, addImage, createEntry, appendLines, editBody, pasteNotes, placeEntry, publishDraft, unpublishGuide, deleteGuide, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
 
 type Mode = 'mission' | 'step' | 'collect' | 'warn' | 'tip' | 'note' | 'photo' | 'paste' | 'map';
 type Undo = { text: string; keys?: string[]; imageKey?: string; label: string };
@@ -407,6 +407,20 @@ export default function PlayClient({
     }
   }
 
+  async function removeGuide() {
+    const steps = r.checks.length;
+    const what = status === 'published' ? 'This guide is published: readers will lose it, with their ticks and comments.' : 'Only you can see this draft.';
+    if (!confirm(`Delete “${title}” for good?\n\n${what}${steps ? `\nIt has ${steps} step${steps === 1 ? '' : 's'}.` : ''}\nCompendium entries you added stay in the compendium.`)) return;
+    if (steps > 5 && !confirm('Really delete it? This cannot be undone.')) return;
+    setBusy(true);
+    const res = await deleteGuide(guide.id);
+    if (res.error) {
+      setBusy(false);
+      return toast(res.error);
+    }
+    router.replace(`/games/${res.gameId || game.id}`);
+  }
+
   async function unpublish() {
     if (!confirm('Take this guide back to a private draft? Readers will no longer see it until you publish again.')) return;
     setBusy(true);
@@ -485,6 +499,9 @@ export default function PlayClient({
                 Back to draft
               </button>
             )}
+            <button type="button" className="linkbtn danger-t" onClick={removeGuide} disabled={busy}>
+              Delete guide
+            </button>
             <span className={'ph-status' + (status === 'draft' ? ' draft' : '')} title={status === 'draft' ? 'Only you can see this guide' : 'Readers see every change right away'}>
               <i aria-hidden="true" />
               {status === 'draft' ? 'Draft, only you can see it' : 'Published, changes are live'}
