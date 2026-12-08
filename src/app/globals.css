@@ -478,3 +478,52 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 .mapside.open{transform:none}
 .mapside-t{display:inline-flex;position:absolute;left:12px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:600;box-shadow:0 4px 18px rgb(0 0 0/.25)}
 }
+/* keyboard-aware Play dock (iOS keeps fixed panels under the keyboard otherwise) */
+.playdock{bottom:var(--kb,0px)}
+.kb-open .playbar{display:none}
+.kb-open .playdock{padding-bottom:0}
+.kb-open .playdock .sheet{max-height:calc(var(--vvh,60vh) - 12px);border-bottom:0}
+.kb-open .toast,.kb-open .play .toast{bottom:auto;top:calc(var(--vvt,0px) + 12px)}
+.sheet-err{margin:0;font-weight:700}
+.sheet select.bad{border-color:var(--behind);box-shadow:0 0 0 2px rgb(197 48 48/.2)}
+/* Play edit mode */
+.blist{display:grid;gap:6px}
+.brow{display:grid;grid-template-columns:78px minmax(0,1fr);gap:10px;align-items:start;width:100%;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 10px;cursor:pointer;font:inherit;color:inherit}
+.brow:hover{border-color:var(--ink)}
+.brow-k{font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);padding-top:4px}
+.brow-v{pointer-events:none;min-width:0}
+.brow-v>*{margin:0!important}
+.brow-v h1,.brow-v h2,.brow-v h3{font-size:19px}
+.brow-v img{max-height:110px;width:auto;border-radius:8px}
+.brow.k-mission{background:var(--panel)}
+.bedit{display:grid;gap:8px;border:2px solid var(--ink);border-radius:10px;padding:10px;background:var(--bg);margin:2px 0}
+.bedit input[type=text],.bedit textarea,.bedit select{width:100%;font:16px var(--f-body),sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.bedit-f{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.bedit-mv{display:inline-flex;gap:4px}
+.bedit-ents{display:flex;flex-wrap:wrap;gap:6px}
+.bedit-img{max-height:160px;width:auto;border-radius:8px;justify-self:start}
+.btn.danger-t{color:var(--behind)}
+/* compendium entry editor */
+.edmodal{position:fixed;left:0;right:0;top:var(--vvt,0px);height:var(--vvh,100dvh);z-index:120;background:rgb(0 0 0/.45);display:grid;place-items:center;padding:16px}
+.edbox{width:min(580px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;background:var(--bg);color:var(--ink);border-radius:14px;padding:14px 16px 16px;display:grid;gap:12px;box-shadow:0 20px 60px rgb(0 0 0/.3)}
+.edbox .x{border:0;background:none;font-size:26px;line-height:1;cursor:pointer;color:var(--mute);width:40px;height:40px}
+.edf{display:grid;gap:5px}
+.edf>span{font-size:13px;font-weight:800;color:var(--mute)}
+.edf input[type=text],.edf textarea,.edf select{width:100%;font:16px var(--f-body),sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.edrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.edpic{display:flex;gap:12px;align-items:center}
+.edpic img,.edpic-0{width:96px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line);flex:none}
+.edpic-0{display:grid;place-items:center;font-size:12.5px;color:var(--mute);background:var(--panel)}
+.edpic-b{display:grid;gap:4px;justify-items:start}
+.eddet{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) 36px;gap:6px;align-items:center}
+.edfoot{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;position:sticky;bottom:-16px;background:var(--bg);padding:10px 0 2px;border-top:1px solid var(--line)}
+@media(max-width:640px){.edmodal{padding:0}.edbox{border-radius:0;height:100%;width:100%}.edrow{grid-template-columns:1fr}}
+/* compendium cards */
+.ent-img{width:calc(100% + 32px);max-width:none;margin:-16px -16px 4px;aspect-ratio:16/9;object-fit:cover;border-radius:13px 13px 0 0;display:block}
+.edl{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px 12px;margin:0}
+.edl div{min-width:0}
+.edl dt{font-size:11.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
+.edl dd{margin:0;font-weight:600}
+.subbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:-4px 0 12px}
+.subchips .chip{font-size:14px;padding:6px 12px}
+.subbar-a{display:inline-flex;gap:4px}

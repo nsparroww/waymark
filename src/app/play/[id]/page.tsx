@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { currentUser } from '@/lib/supabase/server';
 import PlayClient from './PlayClient';
+import { entryFields } from '@/lib/entries';
 
 export const metadata: Metadata = { title: 'Play mode' };
 
@@ -24,7 +25,7 @@ export default async function PlayPage(props: PageProps<'/play/[id]'>) {
       guide={{ id: g.id, title: g.title, body: g.body, images: g.images || {}, status: g.status, gameId: g.game_id }}
       game={game!}
       sections={secs || []}
-      entries={(ents || []).map((e) => ({ id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: e.section_id, unverified: !!e.unverified, x: e.map_x ?? null, y: e.map_y ?? null }))}
+      entries={(ents || []).map((e) => ({ id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: e.section_id, unverified: !!e.unverified, x: e.map_x ?? null, y: e.map_y ?? null, ...entryFields(e) }))}
       gameMap={gmap ? { src: gmap.src, height: gmap.height, tiles: gmap.tiles ?? null, width: gmap.width ?? null, heightPx: gmap.height_px ?? null, maxZoom: gmap.max_zoom ?? null, mine: gmap.created_by === user.id } : null}
     />
   );

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COMP_COLORS, render } from './format';
 import type { EntryInfo, GuideDoc } from './types';
+import { entryFields } from './entries';
 
 export type CompSection = { id: string; name: string; position: number; color: string; mine: boolean; entries: (EntryInfo & { mine: boolean })[] };
 export type Link = { gid: string; title: string; cid: string; text: string };
@@ -28,7 +29,7 @@ export async function loadCompendium(sb: SupabaseClient, gameId: string, userId?
   for (const e of ents || []) {
     const s = byId.get(e.section_id);
     if (!s) continue;
-    const info = { id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: s.id, sectionName: s.name, color: s.color, unverified: !!e.unverified, x: e.map_x ?? null, y: e.map_y ?? null };
+    const info = { id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: s.id, sectionName: s.name, color: s.color, unverified: !!e.unverified, x: e.map_x ?? null, y: e.map_y ?? null, ...entryFields(e) };
     entries[e.key] = info;
     s.entries.push({ ...info, mine: !!userId && e.created_by === userId });
   }

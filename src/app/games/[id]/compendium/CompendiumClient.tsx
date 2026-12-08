@@ -1,4 +1,5 @@
 'use client';
+/* eslint-disable @next/next/no-img-element -- pictures are user uploads served straight from Supabase storage */
 import { useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -6,10 +7,13 @@ import { supabaseBrowser } from '@/lib/supabase/client';
 import { toggleEntry, type CompData } from '@/lib/compendium';
 import { slug } from '@/lib/format';
 import MapView, { type GameMap } from '@/components/MapView';
+import EntryEditor, { type EditEntry } from '@/components/EntryEditor';
+import { mediaUrl } from '@/lib/media';
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
-export default function CompendiumClient({ game, data, signedIn, initialSection, gameMap }: { game: { id: string; name: string }; data: CompData; signedIn: boolean; initialSection?: string; gameMap?: GameMap | null }) {
+export default function CompendiumClient({ game, data, userId, initialSection, gameMap }: { game: { id: string; name: string }; data: CompData; userId?: string; initialSection?: string; gameMap?: GameMap | null }) {
+  const signedIn = !!userId;
   const router = useRouter();
   const [pending, start] = useTransition();
   const [sec, setSec] = useState(initialSection && data.sections.some((s) => s.id === initialSection) ? initialSection : data.sections[0]?.id);
@@ -19,6 +23,10 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
   const [collected, setCollected] = useState(() => new Set(data.collected));
   const col = data.sections.find((s) => s.id === sec);
   const [showMap, setShowMap] = useState(true);
+  const [sub, setSub] = useState('');
+  const [editing, setEditing] = useState<EditEntry | null>(null);
+  const subcats = useMemo(() => Object.fromEntries(data.sections.map((s) => [s.id, [...new Set(s.entries.map((e) => e.category.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b))])), [data]);
+  const subs = col ? subcats[col.id] || [] : [];
   const mapPins = useMemo(
     () => (col?.entries || []).filter((e) => e.x != null && e.y != null).map((e) => ({ id: e.key, x: e.x!, y: e.y!, label: e.name, note: e.location, color: col!.color, group: col!.name })),
     [col],
@@ -28,8 +36,8 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
   const list = useMemo(() => {
     if (!col) return [];
     const t = q.trim().toLowerCase();
-    return col.entries.filter((e) => (!t || [e.name, e.category, e.location].join(' ').toLowerCase().includes(t)) && (filter === 'all' || (filter === 'got') === collected.has(e.key)));
-  }, [col, q, filter, collected]);
+    return col.entries.filter((e) => (!sub || e.category.trim() === sub) && (!t || [e.name, e.category, e.location, e.note, ...(e.details || []).map((d) => d.v)].join(' ').toLowerCase().includes(t)) && (filter === 'all' || (filter === 'got') === collected.has(e.key)));
+  }, [col, q, filter, collected, sub]);
 
   async function toggle(key: string) {
     const on = !collected.has(key);
@@ -52,11 +60,12 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
     e.preventDefault();
     const form = e.currentTarget;
     const name = String(new FormData(form).get('name') || '').trim();
-    if (!name) return setErr('Name the section');
+    if (!name) return setErr('Name the category');
     const { data: row, error } = await supabaseBrowser().from('compendium_sections').insert({ game_id: game.id, name, position: data.sections.length }).select('id').single();
     if (error) return setErr(error.message);
     form.reset();
     setErr('');
+    setSub('');
     setSec(row.id);
     start(() => router.refresh());
   }
@@ -68,15 +77,35 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
     const f = new FormData(form);
     const name = String(f.get('name') || '').trim();
     if (!name) return setErr('Give the entry a name');
-    let key = slug(name),
+    const base = slug(name).slice(0, 56) || 'entry';
+    let key = base,
       i = 2;
-    while (data.entries[key]) key = slug(name) + '-' + i++;
+    while (data.entries[key]) key = base + '-' + i++;
     const { error } = await supabaseBrowser()
       .from('compendium_entries')
       .insert({ section_id: col.id, game_id: game.id, key, name, category: String(f.get('category') || '').trim(), location: String(f.get('location') || '').trim(), note: String(f.get('note') || '').trim() });
     if (error) return setErr(error.message);
     form.reset();
     setErr('');
+    start(() => router.refresh());
+  }
+
+  async function renameCategory() {
+    if (!col) return;
+    const name = prompt('Rename this category', col.name)?.trim();
+    if (!name || name === col.name) return;
+    const { error } = await supabaseBrowser().from('compendium_sections').update({ name: name.slice(0, 80) }).eq('id', col.id);
+    if (error) return setErr(error.message);
+    start(() => router.refresh());
+  }
+
+  async function deleteCategory() {
+    if (!col) return;
+    if (col.entries.some((e) => !e.mine)) return setErr('Other people have added entries to this category, so it cannot be deleted.');
+    if (!confirm(`Delete the category “${col.name}”${col.entries.length ? ` and its ${col.entries.length} entr${col.entries.length === 1 ? 'y' : 'ies'}` : ''}?`)) return;
+    const { error } = await supabaseBrowser().from('compendium_sections').delete().eq('id', col.id);
+    if (error) return setErr(error.message);
+    setSec(data.sections.find((s) => s.id !== col.id)?.id || '');
     start(() => router.refresh());
   }
 
@@ -96,7 +125,7 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
         <>
           <div className="chips ctabs">
             {data.sections.map((s) => (
-              <button key={s.id} type="button" className="chip" aria-pressed={s.id === sec} style={{ ['--c' as string]: s.color }} onClick={() => { setSec(s.id); setQ(''); }}>
+              <button key={s.id} type="button" className="chip" aria-pressed={s.id === sec} style={{ ['--c' as string]: s.color }} onClick={() => { setSec(s.id); setQ(''); setSub(''); }}>
                 <i />
                 {s.name}&nbsp;
                 <span style={{ opacity: 0.75 }}>{signedIn ? `${s.entries.filter((e) => collected.has(e.key)).length}/${s.entries.length}` : s.entries.length}</span>
@@ -121,6 +150,34 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
               </div>
             ) : null}
           </div>
+          {subs.length || col?.mine ? (
+            <div className="subbar">
+              {subs.length ? (
+                <div className="chips subchips" role="group" aria-label="Sub-category">
+                  <button type="button" className="chip" aria-pressed={!sub} onClick={() => setSub('')}>
+                    All
+                  </button>
+                  {subs.map((n) => (
+                    <button key={n} type="button" className="chip" aria-pressed={sub === n} onClick={() => setSub(sub === n ? '' : n)}>
+                      {n} <span style={{ opacity: 0.7 }}>{col!.entries.filter((e) => e.category.trim() === n).length}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span />
+              )}
+              {col?.mine ? (
+                <span className="subbar-a">
+                  <button type="button" className="linkbtn" onClick={renameCategory}>
+                    Rename category
+                  </button>
+                  <button type="button" className="linkbtn" onClick={deleteCategory}>
+                    Delete
+                  </button>
+                </span>
+              ) : null}
+            </div>
+          ) : null}
           {gameMap && mapPins.length ? (
             <div className="cmap">
               <div className="cmap-h">
@@ -144,6 +201,7 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
                   links = data.linked[e.key] || [];
                 return (
                   <div key={e.key} className={`ent ${on ? 'got' : ''}`} style={{ ['--c' as string]: col!.color }}>
+                    {e.image ? <img className="ent-img" src={mediaUrl(e.image)} alt="" loading="lazy" /> : null}
                     <div className="eh">
                       <span className="ei">
                         {on ? (
@@ -174,6 +232,16 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
                       </p>
                     ) : null}
                     {e.note ? <p className="mute">{e.note}</p> : null}
+                    {e.details?.length ? (
+                      <dl className="edl">
+                        {e.details.map((d, i) => (
+                          <div key={i}>
+                            <dt>{d.k}</dt>
+                            <dd>{d.v}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    ) : null}
                     {links.length ? (
                       <p className="lk">
                         <span className="mute" style={{ fontSize: 14 }}>
@@ -200,22 +268,32 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
                           Sign in to track
                         </Link>
                       )}
+                      {e.mine ? (
+                        <button type="button" className="btn sm" onClick={() => setEditing({ ...e })}>
+                          Edit
+                        </button>
+                      ) : null}
                       <code>@entry({e.key})</code>
                     </div>
                   </div>
                 );
               })
             ) : (
-              <div className="empty">{col?.entries.length ? 'Nothing matches this filter.' : 'This section is empty. Add its first entry below.'}</div>
+              <div className="empty">{col?.entries.length ? 'Nothing matches this filter.' : 'This category is empty. Add its first entry below.'}</div>
             )}
           </div>
         </>
       ) : (
-        <div className="empty">No compendium for {game.name} yet. Create the first section below: animals, birds, weapons, outfits, recipes, anything players collect.</div>
+        <div className="empty">No compendium for {game.name} yet. Create the first category below: animals, birds, weapons, outfits, recipes, anything players collect.</div>
       )}
 
       <details className="cadd" open={!data.sections.length}>
         <summary>Add to this compendium</summary>
+        {err ? (
+          <p className="err danger" role="alert">
+            {err}
+          </p>
+        ) : null}
         {signedIn ? (
           <div className="cforms">
             {col ? (
@@ -226,8 +304,13 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
                   <input type="text" id="fe-n" name="name" maxLength={120} placeholder="For example: Choir crow" />
                 </div>
                 <div className="field">
-                  <label htmlFor="fe-c">Category</label>
-                  <input type="text" id="fe-c" name="category" maxLength={60} placeholder="For example: Bird" />
+                  <label htmlFor="fe-c">Sub-category (optional)</label>
+                  <input type="text" id="fe-c" name="category" maxLength={60} placeholder="For example: Pistols" list="fe-subs" />
+                  <datalist id="fe-subs">
+                    {subs.map((n) => (
+                      <option key={n} value={n} />
+                    ))}
+                  </datalist>
                 </div>
                 <div className="field">
                   <label htmlFor="fe-w">Where to find it</label>
@@ -240,16 +323,19 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
                 <button className="btn pri" type="submit">
                   Add entry
                 </button>
+                <p className="mute" style={{ fontSize: 14.5, margin: 0 }}>
+                  Add a picture and more info (style, era, price…) with Edit on the card once it is added.
+                </p>
               </form>
             ) : null}
             <form onSubmit={addSection}>
-              <h3>New section</h3>
+              <h3>New category</h3>
               <div className="field">
-                <label htmlFor="fc-n">Section name</label>
+                <label htmlFor="fc-n">Category name</label>
                 <input type="text" id="fc-n" name="name" maxLength={80} placeholder="Animals, Birds, Weapons, Outfits…" />
               </div>
               <button className="btn pri" type="submit">
-                Create section
+                Create category
               </button>
               <p className="mute" style={{ fontSize: 14.5, margin: 0 }}>
                 Guide writers link a checklist step to an entry with its tag, shown on each card, such as @entry(grey-heron). Ticking the step then logs the entry.
@@ -258,10 +344,29 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
           </div>
         ) : (
           <p>
-            <Link href={login}>Sign in</Link> to add sections and entries.
+            <Link href={login}>Sign in</Link> to add categories and entries.
           </p>
         )}
       </details>
+      {editing && userId ? (
+        <EntryEditor
+          entry={editing}
+          userId={userId}
+          sections={data.sections.map((s) => ({ id: s.id, name: s.name }))}
+          subcats={subcats}
+          deleteNote="Guide steps that link to it will show it as an unknown entry."
+          onClose={() => setEditing(null)}
+          onSaved={(n) => {
+            setEditing(null);
+            if (n.sectionId !== sec) setSec(n.sectionId);
+            start(() => router.refresh());
+          }}
+          onDeleted={() => {
+            setEditing(null);
+            start(() => router.refresh());
+          }}
+        />
+      ) : null}
     </div>
   );
 }

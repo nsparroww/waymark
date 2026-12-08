@@ -58,4 +58,9 @@ export type EntryInfo = {
   unverified?: boolean;
   x?: number | null;
   y?: number | null;
+  /** storage path of a picture */
+  image?: string | null;
+  /** extra facts: style, era, price… */
+  details?: Detail[];
 };
+export type Detail = { k: string; v: string };

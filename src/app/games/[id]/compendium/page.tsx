@@ -26,7 +26,7 @@ export default async function CompendiumPage(props: PageProps<'/games/[id]/compe
           </div>
           <h1>{game.name} compendium</h1>
           <p className="mute" style={{ margin: 0, maxWidth: '66ch' }}>
-            Entries fill in by themselves when you tick a linked step in any {game.name} guide. You can also tick them here, and anyone signed in can add sections and entries.
+            Entries fill in by themselves when you tick a linked step in any {game.name} guide. You can also tick them here, and anyone signed in can add categories and entries.
           </p>
           {user && total ? (
             <div className="prog">
@@ -40,7 +40,7 @@ export default async function CompendiumPage(props: PageProps<'/games/[id]/compe
           ) : null}
         </div>
       </section>
-      <CompendiumClient gameMap={gmap ? { src: gmap.src, height: gmap.height, tiles: gmap.tiles ?? null, width: gmap.width ?? null, heightPx: gmap.height_px ?? null, maxZoom: gmap.max_zoom ?? null } : null} game={game} data={comp} signedIn={!!user} initialSection={typeof sp.section === 'string' ? sp.section : undefined} />
+      <CompendiumClient gameMap={gmap ? { src: gmap.src, height: gmap.height, tiles: gmap.tiles ?? null, width: gmap.width ?? null, heightPx: gmap.height_px ?? null, maxZoom: gmap.max_zoom ?? null } : null} game={game} data={comp} userId={user?.id} initialSection={typeof sp.section === 'string' ? sp.section : undefined} />
     </>
   );
 }

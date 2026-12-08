@@ -1,0 +1,233 @@
+'use client';
+/* eslint-disable @next/next/no-img-element -- pictures are user uploads served straight from Supabase storage */
+// Edit (or delete) a compendium entry you created: name, category, sub-category, where, notes,
+// a picture and any extra details (style, era, price…). Saves straight to Supabase; RLS only
+// lets the entry's creator change it.
+import { useRef, useState } from 'react';
+import { supabaseBrowser } from '@/lib/supabase/client';
+import { uploadImage } from '@/lib/upload';
+import { mediaUrl } from '@/lib/media';
+import { cleanDetails, DETAIL_IDEAS, entryFields } from '@/lib/entries';
+import { useKeyboard } from '@/lib/useKeyboard';
+import type { Detail } from '@/lib/types';
+
+export type EditEntry = {
+  id: string;
+  key: string;
+  name: string;
+  category: string;
+  location: string;
+  note: string;
+  sectionId: string;
+  unverified?: boolean;
+  image?: string | null;
+  details?: Detail[];
+  x?: number | null;
+  y?: number | null;
+};
+
+export const rowToEditEntry = (e: Record<string, unknown>): EditEntry => ({
+  id: e.id as string,
+  key: e.key as string,
+  name: e.name as string,
+  category: (e.category as string) || '',
+  location: (e.location as string) || '',
+  note: (e.note as string) || '',
+  sectionId: e.section_id as string,
+  unverified: !!e.unverified,
+  x: (e.map_x as number | null) ?? null,
+  y: (e.map_y as number | null) ?? null,
+  ...entryFields(e),
+});
+
+export default function EntryEditor({
+  entry,
+  userId,
+  sections,
+  subcats,
+  onSaved,
+  onDeleted,
+  onClose,
+  deleteNote,
+}: {
+  entry: EditEntry;
+  userId: string;
+  sections: { id: string; name: string }[];
+  /** sub-categories already used, by category id, for suggestions */
+  subcats: Record<string, string[]>;
+  onSaved: (e: EditEntry) => void;
+  onDeleted: (e: EditEntry) => void;
+  onClose: () => void;
+  deleteNote?: string;
+}) {
+  useKeyboard();
+  const [f, setF] = useState({ ...entry, details: entry.details?.length ? entry.details : [] });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const set = (p: Partial<typeof f>) => setF((c) => ({ ...c, ...p }));
+  const setDetail = (i: number, p: Partial<Detail>) => set({ details: f.details.map((d, j) => (j === i ? { ...d, ...p } : d)) });
+
+  async function pickPhoto(files: FileList | null) {
+    const file = files?.[0];
+    if (fileRef.current) fileRef.current.value = '';
+    if (!file) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const { path } = await uploadImage(userId, file, 1400);
+      set({ image: path });
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save(ev: React.FormEvent) {
+    ev.preventDefault();
+    const name = f.name.trim();
+    if (!name) return setErr('Give the entry a name.');
+    setBusy(true);
+    setErr('');
+    const { data, error } = await supabaseBrowser()
+      .from('compendium_entries')
+      .update({
+        name: name.slice(0, 120),
+        section_id: f.sectionId,
+        category: f.category.trim().slice(0, 60),
+        location: f.location.trim().slice(0, 200),
+        note: f.note.trim().slice(0, 300),
+        unverified: !!f.unverified,
+        image: f.image || null,
+        details: cleanDetails(f.details),
+      })
+      .eq('id', entry.id)
+      .select('*')
+      .maybeSingle();
+    setBusy(false);
+    if (error) return setErr(/column|schema/i.test(error.message) ? 'The database needs the latest update (migration 0600) first.' : error.message);
+    if (!data) return setErr('Only the person who added this entry can change it.');
+    onSaved(rowToEditEntry(data));
+  }
+
+  async function remove() {
+    if (!confirm(`Delete “${entry.name}” from the compendium?${deleteNote ? '\n\n' + deleteNote : ''}`)) return;
+    setBusy(true);
+    const { error, count } = await supabaseBrowser().from('compendium_entries').delete({ count: 'exact' }).eq('id', entry.id);
+    setBusy(false);
+    if (error) return setErr(error.message);
+    if (!count) return setErr('Only the person who added this entry can delete it.');
+    onDeleted(entry);
+  }
+
+  const subs = subcats[f.sectionId] || [];
+  return (
+    <div className="edmodal" role="dialog" aria-modal="true" aria-label={`Edit ${entry.name}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <form className="edbox" onSubmit={save}>
+        <div className="sheet-h">
+          <b>Edit compendium entry</b>
+          <button type="button" className="x" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </div>
+        {err ? (
+          <p className="err danger" role="alert">
+            {err}
+          </p>
+        ) : null}
+        <label className="edf">
+          <span>Name</span>
+          <input type="text" value={f.name} onChange={(e) => set({ name: e.target.value })} maxLength={120} />
+        </label>
+        <div className="edrow">
+          <label className="edf">
+            <span>Category</span>
+            <select value={f.sectionId} onChange={(e) => set({ sectionId: e.target.value })}>
+              {sections.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="edf">
+            <span>Sub-category (optional)</span>
+            <input type="text" value={f.category} onChange={(e) => set({ category: e.target.value })} maxLength={60} list="ed-subs" placeholder="e.g. Pistols" />
+            <datalist id="ed-subs">
+              {subs.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          </label>
+        </div>
+        <label className="edf">
+          <span>Where to find it</span>
+          <input type="text" value={f.location} onChange={(e) => set({ location: e.target.value })} maxLength={200} />
+        </label>
+        <label className="edf">
+          <span>Notes</span>
+          <textarea rows={2} value={f.note} onChange={(e) => set({ note: e.target.value })} maxLength={300} />
+        </label>
+
+        <div className="edf">
+          <span>Picture</span>
+          <div className="edpic">
+            {f.image ? <img src={mediaUrl(f.image)} alt="" /> : <div className="edpic-0">No picture</div>}
+            <div className="edpic-b">
+              <button type="button" className="btn sm" onClick={() => fileRef.current?.click()} disabled={busy}>
+                {f.image ? 'Change picture' : 'Add a picture'}
+              </button>
+              {f.image ? (
+                <button type="button" className="linkbtn" onClick={() => set({ image: null })}>
+                  Remove
+                </button>
+              ) : null}
+            </div>
+          </div>
+          <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => pickPhoto(e.target.files)} />
+        </div>
+
+        <div className="edf">
+          <span>More info (optional)</span>
+          {f.details.map((d, i) => (
+            <div className="eddet" key={i}>
+              <input type="text" value={d.k} onChange={(e) => setDetail(i, { k: e.target.value })} placeholder="Label, e.g. Style" maxLength={40} list="ed-ideas" aria-label="Detail label" />
+              <input type="text" value={d.v} onChange={(e) => setDetail(i, { v: e.target.value })} placeholder="Value, e.g. Art deco" maxLength={200} aria-label="Detail value" />
+              <button type="button" className="x" onClick={() => set({ details: f.details.filter((_, j) => j !== i) })} aria-label="Remove this detail">
+                ×
+              </button>
+            </div>
+          ))}
+          <datalist id="ed-ideas">
+            {DETAIL_IDEAS.filter((k) => !f.details.some((d) => d.k.toLowerCase() === k.toLowerCase())).map((k) => (
+              <option key={k} value={k} />
+            ))}
+          </datalist>
+          {f.details.length < 16 ? (
+            <button type="button" className="linkbtn" style={{ justifySelf: 'start', paddingLeft: 0 }} onClick={() => set({ details: [...f.details, { k: '', v: '' }] })}>
+              + Add info (style, era, price…)
+            </button>
+          ) : null}
+        </div>
+
+        <label className="unvtog">
+          <input type="checkbox" checked={!!f.unverified} onChange={(e) => set({ unverified: e.target.checked })} /> Not confirmed yet
+        </label>
+
+        <div className="edfoot">
+          <button type="button" className="btn danger-t" onClick={remove} disabled={busy}>
+            Delete
+          </button>
+          <span />
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn pri" disabled={busy}>
+            {busy ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

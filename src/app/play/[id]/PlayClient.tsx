@@ -1,4 +1,5 @@
 'use client';
+/* eslint-disable @next/next/no-img-element -- pictures are user uploads served straight from Supabase storage */
 // Play mode: write a guide while playing. Every tap appends to a private draft and saves at once.
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -10,7 +11,12 @@ import { uniqueId, uploadImage } from '@/lib/upload';
 import { tileAndUpload } from '@/lib/tiler';
 import type { EntryInfo, Game } from '@/lib/types';
 import MapView, { type GameMap } from '@/components/MapView';
-import { addCollectible, addImage, appendLines, pasteNotes, placeEntry, publishDraft, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
+import EntryEditor, { type EditEntry } from '@/components/EntryEditor';
+import { fromEditable, moveBlock, replaceLines, splitBlocks, toEditable, type Editable } from '@/lib/blocks';
+import { useKeyboard } from '@/lib/useKeyboard';
+import { mediaUrl } from '@/lib/media';
+import { supabaseBrowser } from '@/lib/supabase/client';
+import { addCollectible, addImage, appendLines, editBody, pasteNotes, placeEntry, publishDraft, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
 
 type Mode = 'mission' | 'step' | 'collect' | 'warn' | 'tip' | 'note' | 'photo' | 'paste' | 'map';
 type Undo = { text: string; keys?: string[]; imageKey?: string; label: string };
@@ -26,6 +32,7 @@ const MODES: { k: Mode; label: string; icon: string; hint: string }[] = [
   { k: 'paste', label: 'Notes', icon: '⇣', hint: '' },
   { k: 'map', label: 'Map', icon: '⌖', hint: '' },
 ];
+const KIND_LABEL: Record<string, string> = { mission: 'Mission', step: 'Step', warn: 'Missable', tip: 'Tip', photo: 'Photo', text: 'Text' };
 const SECTION_IDEAS = ['Collectibles', 'Story missions', 'Side missions', 'Activities', 'Vehicles', 'Weapons', 'Outfits', 'Trophies'];
 
 export default function PlayClient({
@@ -54,7 +61,13 @@ export default function PlayClient({
   const [text, setText] = useState('');
   const [unv, setUnv] = useState(false);
   const [toComp, setToComp] = useState(false);
-  const [col, setCol] = useState({ section: '', newSection: '', location: '', note: '' });
+  const [col, setCol] = useState({ section: '', newSection: '', sub: '', location: '', note: '' });
+  const [sheetErr, setSheetErr] = useState('');
+  const [editMode, setEditMode] = useState(false);
+  const [openBlock, setOpenBlock] = useState<{ i: number; insert?: boolean } | null>(null);
+  const [draft, setDraft] = useState<Editable | null>(null);
+  const [editingEntry, setEditingEntry] = useState<EditEntry | null>(null);
+  const secRef = useRef<HTMLSelectElement>(null);
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState<Undo[]>([]);
   const [gmap, setGmap] = useState(gameMap);
@@ -69,6 +82,8 @@ export default function PlayClient({
   const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  useKeyboard();
 
   const toast = useCallback((m: string) => {
     setToastMsg(m);
@@ -125,6 +140,7 @@ export default function PlayClient({
       return;
     }
     setMode((cur) => (cur === m ? null : m));
+    setSheetErr('');
     setText('');
     setUnv(false);
     requestAnimationFrame(() => inputRef.current?.focus());
@@ -145,19 +161,23 @@ export default function PlayClient({
     const t = text.trim();
     if (!t) return;
     setBusy(true);
+    let keepFocus = true;
     try {
       if (mode === 'collect' || (mode === 'step' && toComp)) {
         const section = col.section === '__new' ? col.newSection.trim() : col.section;
         if (!section) {
-          toast('Pick a compendium section first.');
+          setSheetErr(col.section === '__new' ? 'Type a name for the new category.' : 'Pick a compendium category first.');
+          keepFocus = false;
+          requestAnimationFrame(() => secRef.current?.focus());
           return;
         }
-        const res = await addCollectible(guide.id, { section, name: t, location: col.location, note: col.note, unverified: unv, x: spot?.x ?? null, y: spot?.y ?? null });
+        setSheetErr('');
+        const res = await addCollectible(guide.id, { section, name: t, subcategory: col.sub, location: col.location, note: col.note, unverified: unv, x: spot?.x ?? null, y: spot?.y ?? null });
         if (apply(res, res.added ? { text: res.added, keys: res.keys, label: 'collectible' } : undefined)) {
           const sid = res.sections?.[0]?.id || (col.section === '__new' ? sections.find((s) => s.name.toLowerCase() === section.toLowerCase())?.id : col.section);
           if (sid) {
             localStorage.setItem(SEC_KEY, sid);
-            setCol({ section: sid, newSection: '', location: '', note: '' });
+            setCol({ section: sid, newSection: '', sub: col.sub, location: '', note: '' });
           } else setCol((c) => ({ ...c, location: '', note: '' }));
           setText('');
           setUnv(false);
@@ -184,8 +204,81 @@ export default function PlayClient({
       }
     } finally {
       setBusy(false);
-      requestAnimationFrame(() => inputRef.current?.focus());
+      if (keepFocus) requestAnimationFrame(() => inputRef.current?.focus());
     }
+  }
+
+  const blocks = useMemo(() => splitBlocks(body), [body]);
+  const blockHtml = useMemo(
+    () => blocks.map((b) => render({ id: guide.id, game_id: guide.gameId, title, body: b.raw, pins: [], images, map: null }, entryMap).html),
+    [blocks, guide.id, guide.gameId, title, images, entryMap],
+  );
+  const subcats = useMemo(() => {
+    const m: Record<string, string[]> = {};
+    for (const e of entries) {
+      const n = e.category?.trim();
+      if (!n) continue;
+      const list = (m[e.sectionId] ||= []);
+      if (!list.includes(n)) list.push(n);
+    }
+    return m;
+  }, [entries]);
+
+  function startEdit(i: number, insert = false) {
+    setOpenBlock({ i, insert });
+    setDraft(insert ? { kind: 'step', text: '', unverified: false, done: false, entries: [], level: 1, box: 'warn', image: '' } : toEditable(blocks[i]));
+  }
+
+  async function saveBody(next: string, msg: string) {
+    setBusy(true);
+    const res = await editBody(guide.id, body, next);
+    setBusy(false);
+    if (res.error) {
+      if (res.body !== undefined) setBody(res.body);
+      toast(res.error);
+      return false;
+    }
+    setBody(res.body!);
+    setUndo([]);
+    toast(msg);
+    return true;
+  }
+
+  async function saveBlock() {
+    if (!openBlock || !draft) return;
+    const markupText = fromEditable(draft);
+    if (!draft.text.trim() && draft.kind !== 'photo') return toast('Type something, or use Delete.');
+    const b = blocks[openBlock.i];
+    const next = openBlock.insert ? replaceLines(body, b ? b.end : body.split('\n').length, b ? b.end : body.split('\n').length, markupText) : replaceLines(body, b.start, b.end, markupText);
+    if (await saveBody(next, openBlock.insert ? 'Added' : 'Saved')) {
+      setOpenBlock(null);
+      setDraft(null);
+    }
+  }
+
+  async function deleteBlock() {
+    if (!openBlock || openBlock.insert) return;
+    const b = blocks[openBlock.i];
+    const e = toEditable(b);
+    const mineEntries = e.entries.map((k) => entries.find((x) => x.key === k)).filter((x): x is NewEntry => !!x);
+    if (!confirm(`Delete this ${KIND_LABEL[b.kind].toLowerCase()}?`)) return;
+    if (!(await saveBody(replaceLines(body, b.start, b.end, ''), 'Deleted'))) return;
+    setOpenBlock(null);
+    setDraft(null);
+    for (const en of mineEntries) {
+      if (body.split(`@entry(${en.key})`).length > 2) continue; // still used by another step
+      if (!confirm(`Also delete “${en.name}” from the compendium?`)) continue;
+      const { count } = await supabaseBrowser().from('compendium_entries').delete({ count: 'exact' }).eq('id', en.id);
+      if (count) setEntries((x) => x.filter((v) => v.id !== en.id));
+      else toast('Only the person who added that entry can delete it.');
+    }
+  }
+
+  async function move(i: number, dir: -1 | 1) {
+    if (busy) return;
+    const next = moveBlock(body, blocks, i, dir);
+    if (next === body) return;
+    if (await saveBody(next, 'Moved')) setOpenBlock((o) => (o ? { i: i + dir } : o));
   }
 
   async function onPhotos(files: FileList | null) {
@@ -323,6 +416,18 @@ export default function PlayClient({
             </div>
           </div>
           <div className="ph-acts">
+            <button
+              type="button"
+              className={'btn' + (editMode ? ' pri' : '')}
+              aria-pressed={editMode}
+              onClick={() => {
+                setEditMode((v) => !v);
+                setOpenBlock(null);
+                setMode(null);
+              }}
+            >
+              {editMode ? 'Done editing' : '✎ Edit'}
+            </button>
             <Link className="btn" href={`/guides/${guide.id}`} target="_blank">
               Preview
             </Link>
@@ -339,7 +444,47 @@ export default function PlayClient({
       </header>
 
       <div className="wrap playdoc">
-        <article className="doc" dangerouslySetInnerHTML={{ __html: r.html || '<p class="mute">Your guide starts here.</p>' }} />
+        {editMode ? (
+          <div className="blist">
+            <p className="mute small" style={{ margin: '0 0 6px' }}>
+              Tap anything to change it, move it or delete it.
+            </p>
+            {blocks.map((b, i) => {
+              const isOpen = openBlock?.i === i && !openBlock.insert;
+              return (
+                <div key={b.start + ':' + b.raw.slice(0, 20)}>
+                  {isOpen && draft ? (
+                    <BlockEditor
+                      draft={draft}
+                      setDraft={setDraft}
+                      busy={busy}
+                      imageSrc={draft.image && images[draft.image] ? mediaUrl(images[draft.image]) : ''}
+                      linked={draft.entries.map((k) => entries.find((x) => x.key === k)).filter((x): x is NewEntry => !!x)}
+                      onEditEntry={(e) => setEditingEntry(e)}
+                      onSave={saveBlock}
+                      onCancel={() => setOpenBlock(null)}
+                      onDelete={deleteBlock}
+                      onUp={i > 0 ? () => move(i, -1) : undefined}
+                      onDown={i < blocks.length - 1 ? () => move(i, 1) : undefined}
+                      onInsert={() => startEdit(i, true)}
+                    />
+                  ) : (
+                    <button type="button" className={'brow k-' + b.kind} onClick={() => startEdit(i)}>
+                      <span className="brow-k">{KIND_LABEL[b.kind]}</span>
+                      <span className="brow-v doc" dangerouslySetInnerHTML={{ __html: blockHtml[i] }} />
+                    </button>
+                  )}
+                  {openBlock?.insert && openBlock.i === i && draft ? (
+                    <BlockEditor draft={draft} setDraft={setDraft} busy={busy} isNew linked={[]} onSave={saveBlock} onCancel={() => setOpenBlock(null)} />
+                  ) : null}
+                </div>
+              );
+            })}
+            {!blocks.length ? <p className="mute">Nothing written yet.</p> : null}
+          </div>
+        ) : (
+          <article className="doc" dangerouslySetInnerHTML={{ __html: r.html || '<p class="mute">Your guide starts here.</p>' }} />
+        )}
         <div ref={endRef} className="playend" />
         {entries.length ? (
           <p className="mute small">
@@ -360,6 +505,11 @@ export default function PlayClient({
                 ×
               </button>
             </div>
+            {sheetErr ? (
+              <p className="err danger sheet-err" role="alert">
+                {sheetErr}
+              </p>
+            ) : null}
             {tileProg ? (
               <div className="tileprog" role="status">
                 <b>{tileProg.stage}…</b> {tileProg.total > 1 ? `${tileProg.done} of ${tileProg.total} tiles` : ''}
@@ -458,20 +608,30 @@ export default function PlayClient({
             ) : null}
             {needsSection ? (
               <div className="secpick">
-                <select value={col.section} onChange={(e) => setCol({ ...col, section: e.target.value })} aria-label="Compendium section">
-                  <option value="">Compendium section…</option>
+                <select ref={secRef} className={sheetErr && !col.section ? 'bad' : ''} value={col.section} onChange={(e) => { setCol({ ...col, section: e.target.value, sub: '' }); setSheetErr(''); }} aria-label="Compendium category">
+                  <option value="">Compendium category…</option>
                   {sections.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
                     </option>
                   ))}
-                  <option value="__new">+ New section</option>
+                  <option value="__new">+ New category</option>
                 </select>
                 {col.section === '__new' ? (
                   <>
-                    <input type="text" value={col.newSection} onChange={(e) => setCol({ ...col, newSection: e.target.value })} placeholder="Section name, e.g. Hidden packages" maxLength={80} list="secideas" />
+                    <input type="text" value={col.newSection} onChange={(e) => setCol({ ...col, newSection: e.target.value })} placeholder="Category name, e.g. Weapons" maxLength={80} list="secideas" />
                     <datalist id="secideas">
                       {SECTION_IDEAS.filter((n) => !sections.some((s) => s.name.toLowerCase() === n.toLowerCase())).map((n) => (
+                        <option key={n} value={n} />
+                      ))}
+                    </datalist>
+                  </>
+                ) : null}
+                {mode !== 'paste' ? (
+                  <>
+                    <input type="text" value={col.sub} onChange={(e) => setCol({ ...col, sub: e.target.value })} placeholder="Sub-category (optional), e.g. Melee" maxLength={60} list="subideas" />
+                    <datalist id="subideas">
+                      {(subcats[col.section] || []).map((n) => (
                         <option key={n} value={n} />
                       ))}
                     </datalist>
@@ -542,9 +702,132 @@ export default function PlayClient({
           </div>
         </div>
       ) : null}
+      {editingEntry ? (
+        <EntryEditor
+          entry={editingEntry}
+          userId={userId}
+          sections={sections}
+          subcats={subcats}
+          deleteNote="Steps that link to it will show it as an unknown entry."
+          onClose={() => setEditingEntry(null)}
+          onSaved={(n) => {
+            setEntries((x) => x.map((v) => (v.id === n.id ? { ...v, ...n, x: n.x ?? null, y: n.y ?? null, unverified: !!n.unverified } : v)));
+            setEditingEntry(null);
+            toast('Entry saved');
+          }}
+          onDeleted={(n) => {
+            setEntries((x) => x.filter((v) => v.id !== n.id));
+            setEditingEntry(null);
+            toast('Entry deleted');
+          }}
+        />
+      ) : null}
       <div className={'toast' + (toastMsg ? ' show' : '')} role="status" aria-live="polite">
         {toastMsg}
       </div>
     </div>
+  );
+}
+
+function BlockEditor({
+  draft,
+  setDraft,
+  busy,
+  isNew,
+  imageSrc,
+  linked,
+  onEditEntry,
+  onSave,
+  onCancel,
+  onDelete,
+  onUp,
+  onDown,
+  onInsert,
+}: {
+  draft: Editable;
+  setDraft: (d: Editable) => void;
+  busy: boolean;
+  isNew?: boolean;
+  imageSrc?: string;
+  linked: NewEntry[];
+  onEditEntry?: (e: NewEntry) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  onDelete?: () => void;
+  onUp?: () => void;
+  onDown?: () => void;
+  onInsert?: () => void;
+}) {
+  const set = (p: Partial<Editable>) => setDraft({ ...draft, ...p });
+  const multi = draft.kind === 'warn' || draft.kind === 'text';
+  return (
+    <form
+      className="bedit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave();
+      }}
+    >
+      {isNew ? (
+        <select value={draft.kind} onChange={(e) => set({ kind: e.target.value as Editable['kind'] })} aria-label="What to insert">
+          <option value="step">Step</option>
+          <option value="mission">Mission</option>
+          <option value="warn">Missable</option>
+          <option value="tip">Tip</option>
+          <option value="text">Text</option>
+        </select>
+      ) : (
+        <b className="brow-k">{KIND_LABEL[draft.kind]}</b>
+      )}
+      {draft.kind === 'photo' && imageSrc ? <img className="bedit-img" src={imageSrc} alt="" /> : null}
+      {multi ? (
+        <textarea autoFocus rows={4} value={draft.text} onChange={(e) => set({ text: e.target.value })} />
+      ) : (
+        <input autoFocus type="text" value={draft.text} onChange={(e) => set({ text: e.target.value })} placeholder={draft.kind === 'photo' ? 'Caption' : ''} maxLength={500} enterKeyHint="done" />
+      )}
+      {draft.kind === 'step' ? (
+        <label className="unvtog">
+          <input type="checkbox" checked={draft.unverified} onChange={(e) => set({ unverified: e.target.checked })} /> Not sure yet
+        </label>
+      ) : null}
+      {linked.length ? (
+        <div className="bedit-ents">
+          {linked.map((e) => (
+            <button key={e.key} type="button" className="btn sm" onClick={() => onEditEntry?.(e)}>
+              ◆ Edit compendium entry: {e.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className="bedit-f">
+        {onDelete ? (
+          <button type="button" className="btn sm danger-t" onClick={onDelete} disabled={busy}>
+            Delete
+          </button>
+        ) : null}
+        {onUp || onDown ? (
+          <span className="bedit-mv">
+            <button type="button" className="btn sm" onClick={onUp} disabled={!onUp || busy} aria-label="Move up">
+              ↑
+            </button>
+            <button type="button" className="btn sm" onClick={onDown} disabled={!onDown || busy} aria-label="Move down">
+              ↓
+            </button>
+          </span>
+        ) : null}
+        <span style={{ flex: 1 }} />
+        <button type="button" className="btn sm" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className="btn sm pri" disabled={busy}>
+          {busy ? 'Saving…' : isNew ? 'Insert' : 'Save'}
+        </button>
+      </div>
+      {onInsert ? (
+        <button type="button" className="linkbtn" style={{ justifySelf: 'start', paddingLeft: 0 }} onClick={onInsert}>
+          + Insert something below this
+        </button>
+      ) : null}
+    </form>
   );
 }

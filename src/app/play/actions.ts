@@ -7,9 +7,10 @@ import { currentUser } from '@/lib/supabase/server';
 import { guideStats, slug } from '@/lib/format';
 import { isType } from '@/lib/queries';
 import { collectibleStep, parseCollectible, parseNotes, type NoteCollectible } from '@/lib/shorthand';
-import type { GuideDoc } from '@/lib/types';
+import type { Detail, GuideDoc } from '@/lib/types';
+import { entryFields } from '@/lib/entries';
 
-export type NewEntry = { id: string; key: string; name: string; category: string; location: string; note: string; sectionId: string; unverified: boolean; x: number | null; y: number | null };
+export type NewEntry = { id: string; key: string; name: string; category: string; location: string; note: string; sectionId: string; unverified: boolean; x: number | null; y: number | null; image?: string | null; details?: Detail[] };
 export type PlayResult = { body?: string; images?: Record<string, string>; entries?: NewEntry[]; sections?: { id: string; name: string }[]; error?: string };
 
 const STARTERS: Record<string, string> = {
@@ -77,6 +78,19 @@ export async function appendLines(id: string, text: string): Promise<PlayResult>
   return err ? { error: err } : { body };
 }
 
+/** Saves an edited body (a step changed, deleted or moved), if nobody changed the guide in between. */
+export async function editBody(id: string, expect: string, next: string): Promise<PlayResult> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Draft not found.' };
+  const norm = (t: string) => String(t || '').replace(/\s+$/, '');
+  if (norm(g.body) !== norm(expect)) return { error: 'The guide changed in another tab, so it was reloaded. Try again.', body: g.body };
+  const body = norm(next) + '\n';
+  const err = await saveBody(sb, g, body);
+  return err ? { error: err } : { body };
+}
+
 /** Removes the last thing added, if the guide still ends with it, and the compendium entry that came with it. */
 export async function undoLast(id: string, text: string, entryKeys: string[] = [], imageKey?: string): Promise<PlayResult> {
   const { sb, user } = await currentUser();
@@ -111,11 +125,11 @@ async function sectionFor(sb: SupabaseClient, gameId: string, section: string): 
 
 /** Creates entries, reusing an existing one with the same name in the same section instead of duplicating it.
  *  Returns one entry per item (in order) and the keys that were newly created (only those may be undone). */
-async function addEntries(sb: SupabaseClient, gameId: string, sectionId: string, items: NoteCollectible[], spot?: { x: number; y: number } | null) {
+async function addEntries(sb: SupabaseClient, gameId: string, sectionId: string, items: NoteCollectible[], spot?: { x: number; y: number } | null, subcategory = '') {
   const { data: taken } = await sb.from('compendium_entries').select('*').eq('game_id', gameId);
   const used = new Set((taken || []).map((r) => r.key));
   const same = new Map((taken || []).filter((r) => r.section_id === sectionId).map((r) => [r.name.trim().toLowerCase(), r]));
-  const toEntry = (e: Record<string, unknown>): NewEntry => ({ id: e.id as string, key: e.key as string, name: e.name as string, category: e.category as string, location: e.location as string, note: e.note as string, sectionId: e.section_id as string, unverified: !!e.unverified, x: (e.map_x as number | null) ?? null, y: (e.map_y as number | null) ?? null });
+  const toEntry = (e: Record<string, unknown>): NewEntry => ({ id: e.id as string, key: e.key as string, name: e.name as string, category: e.category as string, location: e.location as string, note: e.note as string, sectionId: e.section_id as string, unverified: !!e.unverified, x: (e.map_x as number | null) ?? null, y: (e.map_y as number | null) ?? null, ...entryFields(e) });
   const plan: ({ reuse: NewEntry } | { row: Record<string, unknown> })[] = [];
   const pending = new Map<string, Record<string, unknown>>();
   for (const c of items) {
@@ -133,7 +147,7 @@ async function addEntries(sb: SupabaseClient, gameId: string, sectionId: string,
     let key = base;
     for (let k = 2; used.has(key); k++) key = `${base}-${k}`;
     used.add(key);
-    const row = { section_id: sectionId, game_id: gameId, key, name: c.name, category: '', location: c.location, note: c.note, unverified: c.unverified, ...(spot ? { map_x: spot.x, map_y: spot.y } : {}) };
+    const row = { section_id: sectionId, game_id: gameId, key, name: c.name, category: subcategory, location: c.location, note: c.note, unverified: c.unverified, ...(spot ? { map_x: spot.x, map_y: spot.y } : {}) };
     pending.set(n, row);
     plan.push({ row });
   }
@@ -149,7 +163,7 @@ async function addEntries(sb: SupabaseClient, gameId: string, sectionId: string,
 }
 
 /** Adds a compendium entry and the guide step that collects it. */
-export async function addCollectible(id: string, input: { section: string; name: string; location: string; note: string; unverified: boolean; x?: number | null; y?: number | null }): Promise<PlayResult & { added?: string; keys?: string[]; reused?: boolean }> {
+export async function addCollectible(id: string, input: { section: string; name: string; subcategory?: string; location: string; note: string; unverified: boolean; x?: number | null; y?: number | null }): Promise<PlayResult & { added?: string; keys?: string[]; reused?: boolean }> {
   const { sb, user } = await currentUser();
   if (!user) return { error: 'Your session ended. Sign in again.' };
   const g = await myGuide(sb, user.id, id);
@@ -159,7 +173,7 @@ export async function addCollectible(id: string, input: { section: string; name:
   const sec = await sectionFor(sb, g.game_id, String(input.section || ''));
   if (typeof sec === 'string') return { error: sec };
   const spot = cleanSpot(input.x, input.y);
-  const r = await addEntries(sb, g.game_id, sec.id, [c], spot);
+  const r = await addEntries(sb, g.game_id, sec.id, [c], spot, String(input.subcategory || '').trim().slice(0, 60));
   if (r.error) return { error: r.error };
   // an existing entry with no position yet takes the new spot
   if (spot && !r.createdKeys!.length && r.entries![0].x == null) {
