@@ -1,3 +1,4 @@
+import { Analytics } from '@vercel/analytics/next';
 import ThemeSwitch, { THEME_BOOT } from '@/components/ThemeSwitch';
 import ScrollJump from '@/components/ScrollJump';
 import type { Metadata, Viewport } from 'next';
@@ -99,6 +100,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </header>
         <main>{children}</main>
         <ScrollJump />
+        {/* visitor stats: page views only, no cookies (switch on under Analytics in Vercel) */}
+        <Analytics />
         <footer>
           <div className="wrap">
             <div>

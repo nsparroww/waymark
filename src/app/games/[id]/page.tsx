@@ -66,7 +66,7 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
         ]}
       />
       <div className={'gbanwrap' + (g.cover_url ? ' hasart' : '')}>
-      {g.cover_url ? <img className="gban-bg" src={mediaUrl(g.cover_url)} alt="" aria-hidden="true" /> : null}
+      {g.cover_url ? <img className="gban-bg" src={mediaUrl(g.cover_url)} alt="" aria-hidden="true" fetchPriority="high" /> : null}
       <section className="wrap gban">
         <Cover game={g} />
         <div>

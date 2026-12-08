@@ -75,9 +75,9 @@ export default async function Home(props: PageProps<'/'>) {
       {feat ? (
         <section className="wrap">
           <Link className="hero" href={`/guides/${feat.id}`}>
-            {featArt ? <img className="hero-bg" src={featArt} alt="" aria-hidden="true" /> : null}
+            {featArt ? <img className="hero-bg" src={featArt} alt="" aria-hidden="true" fetchPriority="high" /> : null}
             <div className="hero-in">
-              {featArt ? <img className="hero-box" src={featArt} alt={`${feat.game?.name} cover`} /> : null}
+              {featArt ? <img className="hero-box" src={featArt} alt={`${feat.game?.name} cover`} fetchPriority="high" /> : null}
               <div className="hero-t">
                 <span className="hero-k">
                   <TypeBadge type={feat.type} /> Featured guide{feat.game ? ` · ${feat.game.name}` : ''}

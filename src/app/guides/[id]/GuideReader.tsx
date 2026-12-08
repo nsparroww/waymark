@@ -12,7 +12,9 @@ import { mountSplits, type SplitApi } from '@/lib/splits-dom';
 import type { GuideDoc, GuideType } from '@/lib/types';
 import { loadStepInfo, type StepInfo } from '@/lib/feedback';
 import { GuideFix, StepPanel } from '@/components/Feedback';
-import StepMap from '@/components/StepMap';
+import dynamic from 'next/dynamic';
+// the map (and its styles) load only when a reader opens it
+const StepMap = dynamic(() => import('@/components/StepMap'), { ssr: false });
 import FollowButton from '@/components/FollowButton';
 import type { GameMap, MapPin } from '@/components/MapView';
 import { isStepPin, STEP_COLOR } from '@/lib/steppins';
@@ -567,6 +569,28 @@ export default function GuideReader({
     };
   }, [r.splits, guide.id, toast]);
 
+  // --- phones: the mission you are in (slim bar under the header) and "continue where you left off"
+  const [pastHead, setPastHead] = useState(false);
+  const [resume, setResume] = useState(true);
+  useEffect(() => {
+    const onS = () => {
+      const past = (docRef.current?.getBoundingClientRect().top ?? 1e9) < 70;
+      setPastHead(past);
+      if (past) setResume(false); // offered only on arrival
+    };
+    onS();
+    addEventListener('scroll', onS, { passive: true });
+    return () => removeEventListener('scroll', onS);
+  }, []);
+  const curMission = useMemo(() => {
+    let m: (typeof r.toc)[number] | null = null;
+    for (const t of r.toc) {
+      if (t.lv === 1) m = t;
+      if (t.id === activeSec) break;
+    }
+    return m;
+  }, [r, activeSec]);
+
   // --- contents highlight
   useEffect(() => {
     const heads = r.toc.map((t) => document.getElementById(t.id)).filter(Boolean) as HTMLElement[];
@@ -858,6 +882,34 @@ export default function GuideReader({
         ) : null}
       </div>
 
+      {curMission && pastHead ? (
+        <button type="button" className="mstrip" onClick={() => setSheet('toc')} aria-label="Open contents">
+          {(() => {
+            const ids = r.sec[curMission.id] || [];
+            const d = ids.filter((c) => done.has(c)).length;
+            return (
+              <>
+                <span>{tocHidden.has(curMission.id) ? sfLabel(curMission.id) : curMission.text.replace(/[*|`]/g, '')}</span>
+                {ids.length ? <small>{`${d}/${ids.length}`}</small> : null}
+                <i style={{ width: ids.length ? `${(d / ids.length) * 100}%` : 0 }} />
+              </>
+            );
+          })()}
+        </button>
+      ) : null}
+      {resume && !follow && doneCount > 0 && nextId && !pastHead ? (
+        <button
+          type="button"
+          className="resume"
+          onClick={() => {
+            setResume(false);
+            goNext();
+          }}
+        >
+          <b>▶ Continue where you left off</b>
+          <small>{r.checkText[nextId]}</small>
+        </button>
+      ) : null}
       <div className="fab">
         <button type="button" className="tocb" onClick={() => setSheet('toc')}>
           Contents
