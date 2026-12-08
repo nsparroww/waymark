@@ -69,6 +69,11 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
             {sec.name}
           </span>
           {e.category ? <span className="tag">{e.category}</span> : null}
+          {e.count ? (
+            <span className="entcount" style={{ ['--pc' as string]: sec.color }}>
+              #{e.nth} of {e.of}
+            </span>
+          ) : null}
           {e.unverified ? (
             <span className="unv" title="Not confirmed yet">
               Unverified

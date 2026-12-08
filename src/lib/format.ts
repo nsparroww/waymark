@@ -68,7 +68,7 @@ function inl(raw: string, ctx: Ctx) {
   s = s.replace(/@entry\(([\w-]+)\)/g, (_m, id: string) => {
     const e = ctx.entries[id];
     return e
-      ? `<button type="button" class="entchip" data-entry="${esc(id)}" style="--pc:${e.color}" title="Compendium: ${esc(e.sectionName)}">${BOOKSM}${esc(e.name)}</button>`
+      ? `<button type="button" class="entchip" data-entry="${esc(id)}" style="--pc:${e.color}" title="Compendium: ${esc(e.sectionName)}">${BOOKSM}${esc(e.name)}${e.count ? `<small class="entnum">${esc(e.count)}</small>` : ''}</button>`
       : `<span class="pinchip miss">unknown entry ${esc(id)}</span>`;
   });
   return s.replace(/@pin\(([\w-]+)\)/g, (_m, id: string) => {

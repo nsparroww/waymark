@@ -62,5 +62,11 @@ export type EntryInfo = {
   image?: string | null;
   /** extra facts: style, era, price… */
   details?: Detail[];
+  /** hand-set collectible number */
+  num?: number | null;
+  /** "3/53" once the category or sub-category has a total */
+  count?: string;
+  nth?: number;
+  of?: number;
 };
 export type Detail = { k: string; v: string };

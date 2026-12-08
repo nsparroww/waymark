@@ -11,7 +11,7 @@ import type { Detail, GuideDoc } from '@/lib/types';
 import { entryFields } from '@/lib/entries';
 import { replaceLines } from '@/lib/blocks';
 
-export type NewEntry = { id: string; key: string; name: string; category: string; location: string; note: string; sectionId: string; unverified: boolean; x: number | null; y: number | null; image?: string | null; details?: Detail[] };
+export type NewEntry = { id: string; key: string; name: string; category: string; location: string; note: string; sectionId: string; unverified: boolean; x: number | null; y: number | null; image?: string | null; details?: Detail[]; num?: number | null };
 export type PlayResult = { body?: string; images?: Record<string, string>; entries?: NewEntry[]; sections?: { id: string; name: string }[]; error?: string };
 
 const STARTERS: Record<string, string> = {

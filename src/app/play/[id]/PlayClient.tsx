@@ -16,6 +16,9 @@ import { fromEditable, moveBlock, replaceLines, splitBlocks, toEditable, type Ed
 import { useKeyboard } from '@/lib/useKeyboard';
 import { mediaUrl } from '@/lib/media';
 import { supabaseBrowser } from '@/lib/supabase/client';
+import { applyCounts, nextCount, type Totals } from '@/lib/entries';
+import { askTotal, bumpName, saveTotal } from '@/lib/counts';
+import GuideCheck from './GuideCheck';
 import ShotInbox, { loadShots, type Shot } from './ShotInbox';
 import { addCollectible, addImage, createEntry, appendLines, editBody, pasteNotes, placeEntry, publishDraft, unpublishGuide, deleteGuide, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
 
@@ -47,7 +50,7 @@ export default function PlayClient({
   userId: string;
   guide: { id: string; title: string; body: string; images: Record<string, string>; status: string; gameId: string };
   game: Pick<Game, 'id' | 'name' | 'art' | 'cover_url'>;
-  sections: { id: string; name: string }[];
+  sections: { id: string; name: string; totals?: Totals; mine?: boolean }[];
   entries: NewEntry[];
   gameMap: (GameMap & { mine: boolean }) | null;
 }) {
@@ -110,6 +113,17 @@ export default function PlayClient({
   const [openBlock, setOpenBlock] = useState<{ i: number; insert?: boolean } | null>(null);
   const [draft, setDraft] = useState<Editable | null>(null);
   const [editingEntry, setEditingEntry] = useState<EditEntry | null>(null);
+  const [checking, setChecking] = useState(false);
+  // from the checker: open the step (or heading) on a body line in the block editor
+  const openLine = (line: number) => {
+    const i = splitBlocks(body).findIndex((b) => line >= b.start && line < b.end);
+    setChecking(false);
+    if (i < 0) return;
+    setEditMode(true);
+    setMode(null);
+    startEdit(i);
+    setTimeout(() => document.querySelector(`[data-bi="${i}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80);
+  };
   const secRef = useRef<HTMLSelectElement>(null);
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState<Undo[]>([]);
@@ -142,15 +156,27 @@ export default function PlayClient({
     if (s) setCol((c) => ({ ...c, section: s }));
   }, [SEC_KEY]);
 
+  const totals = useMemo(() => Object.fromEntries(sections.map((s) => [s.id, s.totals || {}])), [sections]);
+  const [again, setAgain] = useState<{ name: string; label: string } | null>(null);
+  async function setTotal(sectionId: string, key: string, what: string) {
+    const sec = sections.find((s) => s.id === sectionId);
+    if (!sec) return;
+    const n = askTotal(what, sec.totals?.[key]);
+    if (n === undefined) return;
+    const res = await saveTotal(sectionId, sec.totals || {}, key, n);
+    if (typeof res === 'string') return toast(res);
+    setSections((all) => all.map((s) => (s.id === sectionId ? { ...s, totals: res } : s)));
+    toast(n ? `Counting ${what}: ${n} in total` : `Stopped counting ${what}`);
+  }
   const entryMap = useMemo(() => {
     const color = new Map(sections.map((s, i) => [s.id, { name: s.name, color: COMP_COLORS[i % COMP_COLORS.length] }]));
     const m: Record<string, EntryInfo> = {};
-    for (const e of entries) {
+    for (const e of applyCounts(entries, totals)) {
       const s = color.get(e.sectionId);
       if (s) m[e.key] = { ...e, sectionName: s.name, color: s.color };
     }
     return m;
-  }, [sections, entries]);
+  }, [sections, entries, totals]);
   const pins = useMemo(() => {
     const color = new Map(sections.map((s, i) => [s.id, { name: s.name, color: COMP_COLORS[i % COMP_COLORS.length] }]));
     return entries.filter((e) => e.x != null && e.y != null).map((e) => ({ id: e.key, x: e.x!, y: e.y!, label: e.name, note: e.location, color: color.get(e.sectionId)?.color, group: color.get(e.sectionId)?.name }));
@@ -170,7 +196,7 @@ export default function PlayClient({
     }
     if (res.body !== undefined) setBody(res.body);
     if (res.images) setImages(res.images);
-    if (res.sections?.length) setSections((s) => [...s, ...res.sections!]);
+    if (res.sections?.length) setSections((s) => [...s, ...res.sections!.map((x) => ({ ...x, totals: {}, mine: true }))]);
     if (res.entries?.length) setEntries((e) => [...e.filter((x) => !res.entries!.some((n) => n.key === x.key)), ...res.entries!]);
     if (u) setUndo((s) => [...s.slice(-19), u]);
     scrollEnd();
@@ -184,6 +210,7 @@ export default function PlayClient({
       return;
     }
     setMode((cur) => (cur === m ? null : m));
+    setAgain(null);
     setSheetErr('');
     setText('');
     setUnv(false);
@@ -228,6 +255,8 @@ export default function PlayClient({
           setSpot(null);
           if (res.reused && res.entries?.length) setEntries((e) => e.map((x) => (x.key === res.entries![0].key ? res.entries![0] : x)));
           setMode(null);
+          const secName = sid ? sections.find((s) => s.id === sid)?.name || section : section;
+          setAgain({ name: bumpName(t) || '', label: col.sub.trim() || secName });
           toast(res.reused ? 'Already in the compendium, linked this step to it' : `Added to the compendium${res.entries?.[0]?.unverified ? ' (unverified)' : ''}`);
         }
       } else if (mode === 'paste') {
@@ -310,7 +339,7 @@ export default function PlayClient({
   async function newEntryFor(input: { section: string; name: string; subcategory: string; unverified: boolean }): Promise<NewEntry | string> {
     const res = await createEntry(guide.id, input);
     if (res.error || !res.entry) return res.error || 'Could not add it.';
-    if (res.sections?.length) setSections((s) => [...s, ...res.sections!]);
+    if (res.sections?.length) setSections((s) => [...s, ...res.sections!.map((x) => ({ ...x, totals: {}, mine: true }))]);
     setEntries((e) => [...e.filter((x) => x.key !== res.entry!.key), res.entry!]);
     if (res.entry.sectionId) localStorage.setItem(SEC_KEY, res.entry.sectionId);
     return res.entry;
@@ -509,6 +538,9 @@ export default function PlayClient({
             <button type="button" className={'btn' + (editMode ? ' pri' : '')} aria-pressed={editMode} onClick={toggleEdit}>
               {editMode ? 'Done editing' : '✎ Edit'}
             </button>
+            <button type="button" className="btn" onClick={() => setChecking(true)}>
+              ✓ Check my guide
+            </button>
             <Link className="btn" href={`/guides/${guide.id}`} target="_blank">
               Preview
             </Link>
@@ -549,7 +581,7 @@ export default function PlayClient({
             {blocks.map((b, i) => {
               const isOpen = openBlock?.i === i && !openBlock.insert;
               return (
-                <div key={b.start + ':' + b.raw.slice(0, 20)}>
+                <div key={b.start + ':' + b.raw.slice(0, 20)} data-bi={i}>
                   {isOpen && draft ? (
                     <BlockEditor
                       draft={draft}
@@ -749,6 +781,7 @@ export default function PlayClient({
                         <option key={n} value={n} />
                       ))}
                     </datalist>
+                    {col.section && col.section !== '__new' ? <CountLine sec={sections.find((s) => s.id === col.section)} sub={col.sub.trim()} next={nextCount(entries, totals, col.section, col.sub)} onSet={setTotal} /> : null}
                   </>
                 ) : null}
               </div>
@@ -774,6 +807,25 @@ export default function PlayClient({
             </div>
           </form>
         ) : null}
+        {again && !mode ? (
+          <div className="againbar">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                const name = again.name;
+                open('collect');
+                setText(name);
+              }}
+            >
+              ＋ Another {again.label}
+              {again.name ? <small>{again.name}</small> : null}
+            </button>
+            <button type="button" className="linkbtn" onClick={() => setAgain(null)} aria-label="Hide">
+              ✕
+            </button>
+          </div>
+        ) : null}
         <nav className="playbar" aria-label="Add to the guide">
           {MODES.map((m) => (
             <button key={m.k} type="button" className={mode === m.k ? 'on' : ''} onClick={() => open(m.k)} aria-pressed={mode === m.k}>
@@ -790,6 +842,26 @@ export default function PlayClient({
         <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => onPhotos(e.target.files)} />
         <input ref={mapFileRef} type="file" accept="image/*" hidden onChange={(e) => onMapFile(e.target.files)} />
       </div>
+      {checking ? (
+        <GuideCheck
+          body={body}
+          entries={Object.values(entryMap)}
+          totals={totals}
+          sections={sections}
+          hasMap={!!gmap}
+          gameName={game.name}
+          onSaveBody={saveBody}
+          onEntryPatched={(id, patch) => setEntries((all) => all.map((e) => (e.id === id ? { ...e, ...patch } : e)))}
+          onTotals={(sid, t) => setSections((all) => all.map((s) => (s.id === sid ? { ...s, totals: t } : s)))}
+          onOpenLine={openLine}
+          onEditEntry={(key) => {
+            const e = entries.find((x) => x.key === key);
+            setChecking(false);
+            if (e) setEditingEntry({ ...e });
+          }}
+          onClose={() => setChecking(false)}
+        />
+      ) : null}
       {showShots ? (
         <ShotInbox
           userId={userId}
@@ -1117,5 +1189,37 @@ function EntryLinker({
         </button>
       </div>
     </div>
+  );
+}
+
+/** Under the category picker: what number the next entry gets, or a way to start counting. */
+function CountLine({ sec, sub, next, onSet }: { sec?: { id: string; name: string; totals?: Totals; mine?: boolean }; sub: string; next: { nth: number; total: number; label: string } | null; onSet: (id: string, key: string, what: string) => void }) {
+  if (!sec) return null;
+  if (next)
+    return (
+      <p className="countline">
+        <b>
+          #{next.nth} of {next.total}
+        </b>{' '}
+        {next.label || sec.name}, counted for you
+        {sec.mine ? (
+          <button type="button" className="linkbtn" onClick={() => onSet(sec.id, next.label, next.label || sec.name)}>
+            Change total
+          </button>
+        ) : null}
+        {sec.mine && sub && !next.label ? (
+          <button type="button" className="linkbtn" onClick={() => onSet(sec.id, sub, sub)}>
+            Count {sub} separately
+          </button>
+        ) : null}
+      </p>
+    );
+  if (!sec.mine) return null;
+  return (
+    <p className="countline">
+      <button type="button" className="linkbtn" onClick={() => onSet(sec.id, sub, sub || sec.name)}>
+        # Count {sub || sec.name} (3/53)
+      </button>
+    </p>
   );
 }

@@ -24,6 +24,7 @@ export type EditEntry = {
   unverified?: boolean;
   image?: string | null;
   details?: Detail[];
+  num?: number | null;
   x?: number | null;
   y?: number | null;
 };
@@ -70,6 +71,7 @@ export default function EntryEditor({
 }) {
   useKeyboard();
   const [f, setF] = useState({ ...entry, details: entry.details?.length ? entry.details : [] });
+  const [num, setNum] = useState(entry.num ? String(entry.num) : '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [picking, setPicking] = useState(false);
@@ -100,6 +102,8 @@ export default function EntryEditor({
     ev.preventDefault();
     const name = f.name.trim();
     if (!name) return setErr('Give the entry a name.');
+    const n = num.trim() ? Math.floor(Number(num)) : null;
+    if (n !== null && !(n > 0 && n < 100000)) return setErr('The number must be a whole number, like 12.');
     setBusy(true);
     setErr('');
     const { data, error } = await supabaseBrowser()
@@ -113,13 +117,15 @@ export default function EntryEditor({
         unverified: !!f.unverified,
         image: f.image || null,
         details: cleanDetails(f.details),
+        // only sent when changed, so the editor still works before migration 0900
+        ...(n !== (entry.num ?? null) ? { num: n } : {}),
       })
       .eq('id', entry.id)
       .select('*')
       .maybeSingle();
     if (error) {
       setBusy(false);
-      return setErr(/column|schema/i.test(error.message) ? 'The database needs the latest update (migration 0600) first.' : error.message);
+      return setErr(/column|schema/i.test(error.message) ? `The database needs the latest update (migration ${/num/.test(error.message) ? '0900' : '0600'}) first.` : error.message);
     }
     if (!data) {
       setBusy(false);
@@ -188,6 +194,10 @@ export default function EntryEditor({
             </datalist>
           </label>
         </div>
+        <label className="edf">
+          <span>Number (optional)</span>
+          <input type="text" inputMode="numeric" value={num} onChange={(e) => setNum(e.target.value.replace(/[^\d]/g, '').slice(0, 5))} placeholder="Counted for you; set it only if the game numbers it differently" />
+        </label>
         <label className="edf">
           <span>Where to find it</span>
           <input type="text" value={f.location} onChange={(e) => set({ location: e.target.value })} maxLength={200} />

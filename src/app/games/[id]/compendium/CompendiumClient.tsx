@@ -9,6 +9,8 @@ import { slug } from '@/lib/format';
 import MapView, { type GameMap } from '@/components/MapView';
 import EntryEditor, { type EditEntry } from '@/components/EntryEditor';
 import { mediaUrl } from '@/lib/media';
+import { askTotal, saveTotal } from '@/lib/counts';
+import BulkBar from './BulkBar';
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
@@ -25,6 +27,19 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
   const [showMap, setShowMap] = useState(true);
   const [sub, setSub] = useState('');
   const [editing, setEditing] = useState<EditEntry | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const pick = (key: string) =>
+    setPicked((p) => {
+      const n = new Set(p);
+      if (n.has(key)) n.delete(key);
+      else n.add(key);
+      return n;
+    });
+  const stopPicking = () => {
+    setPicking(false);
+    setPicked(new Set());
+  };
   const subcats = useMemo(() => Object.fromEntries(data.sections.map((s) => [s.id, [...new Set(s.entries.map((e) => e.category.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b))])), [data]);
   const subs = col ? subcats[col.id] || [] : [];
   const mapPins = useMemo(
@@ -90,6 +105,17 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
     start(() => router.refresh());
   }
 
+  async function setTotal() {
+    if (!col) return;
+    const what = sub || col.name;
+    const n = askTotal(what, col.totals[sub]);
+    if (n === undefined) return;
+    const res = await saveTotal(col.id, col.totals, sub, n);
+    if (typeof res === 'string') return setErr(res);
+    setErr('');
+    start(() => router.refresh());
+  }
+
   async function renameCategory() {
     if (!col) return;
     const name = prompt('Rename this category', col.name)?.trim();
@@ -125,7 +151,7 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
         <>
           <div className="chips ctabs">
             {data.sections.map((s) => (
-              <button key={s.id} type="button" className="chip" aria-pressed={s.id === sec} style={{ ['--c' as string]: s.color }} onClick={() => { setSec(s.id); setQ(''); setSub(''); }}>
+              <button key={s.id} type="button" className="chip" aria-pressed={s.id === sec} style={{ ['--c' as string]: s.color }} onClick={() => { setSec(s.id); setQ(''); setSub(''); stopPicking(); }}>
                 <i />
                 {s.name}&nbsp;
                 <span style={{ opacity: 0.75 }}>{signedIn ? `${s.entries.filter((e) => collected.has(e.key)).length}/${s.entries.length}` : s.entries.length}</span>
@@ -150,7 +176,17 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
               </div>
             ) : null}
           </div>
-          {subs.length || col?.mine ? (
+          {col && (col.totals[sub] || (!sub && col.totals[''])) ? (
+            <p className="totline">
+              <b>{col.entries.filter((e) => !sub || e.category.trim() === sub).length}</b> of <b>{col.totals[sub] || col.totals['']}</b> {sub || col.name} found so far
+              {col.mine ? (
+                <button type="button" className="linkbtn" onClick={setTotal}>
+                  Change total
+                </button>
+              ) : null}
+            </p>
+          ) : null}
+          {subs.length || col?.mine || col?.entries.some((e) => e.mine) ? (
             <div className="subbar">
               {subs.length ? (
                 <div className="chips subchips" role="group" aria-label="Sub-category">
@@ -159,21 +195,35 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
                   </button>
                   {subs.map((n) => (
                     <button key={n} type="button" className="chip" aria-pressed={sub === n} onClick={() => setSub(sub === n ? '' : n)}>
-                      {n} <span style={{ opacity: 0.7 }}>{col!.entries.filter((e) => e.category.trim() === n).length}</span>
+                      {n} <span style={{ opacity: 0.7 }}>{col!.entries.filter((e) => e.category.trim() === n).length}{col!.totals[n] ? `/${col!.totals[n]}` : ''}</span>
                     </button>
                   ))}
                 </div>
               ) : (
                 <span />
               )}
-              {col?.mine ? (
+              {col?.mine || col?.entries.some((e) => e.mine) ? (
                 <span className="subbar-a">
+                  {col.entries.some((e) => e.mine) ? (
+                    <button type="button" className="linkbtn" aria-pressed={picking} onClick={() => (picking ? stopPicking() : setPicking(true))}>
+                      {picking ? 'Done selecting' : 'Select'}
+                    </button>
+                  ) : null}
+                  {col.mine && !col.totals[sub] && !(sub ? false : col.totals['']) ? (
+                    <button type="button" className="linkbtn" onClick={setTotal} title="Steps then show 3/53 on their own">
+                      Set total{sub ? ` for ${sub}` : ''}
+                    </button>
+                  ) : null}
+                  {col.mine ? (
+                    <>
                   <button type="button" className="linkbtn" onClick={renameCategory}>
                     Rename category
                   </button>
                   <button type="button" className="linkbtn" onClick={deleteCategory}>
                     Delete
                   </button>
+                    </>
+                  ) : null}
                 </span>
               ) : null}
             </div>
@@ -200,7 +250,12 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
                 const on = collected.has(e.key),
                   links = data.linked[e.key] || [];
                 return (
-                  <div key={e.key} className={`ent ${on ? 'got' : ''}`} style={{ ['--c' as string]: col!.color }}>
+                  <div key={e.key} className={`ent ${on ? 'got' : ''}${picking && picked.has(e.key) ? ' picked' : ''}`} style={{ ['--c' as string]: col!.color }}>
+                    {picking && e.mine ? (
+                      <label className="entpick">
+                        <input type="checkbox" checked={picked.has(e.key)} onChange={() => pick(e.key)} aria-label={`Select ${e.name}`} />
+                      </label>
+                    ) : null}
                     {e.image ? <img className="ent-img" src={mediaUrl(e.image)} alt="" loading="lazy" /> : null}
                     <div className="eh">
                       <span className="ei">
@@ -217,6 +272,11 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
                           <Link className="entlink" href={`/games/${game.id}/compendium/${e.key}`}>
                             {e.name}
                           </Link>
+                          {e.count ? (
+                            <span className="entcount" style={{ ['--pc' as string]: col!.color }} title={`Number ${e.nth} of ${e.of}`}>
+                              {e.count}
+                            </span>
+                          ) : null}
                           {e.unverified ? (
                             <span className="unv" title="Not confirmed yet">
                               Unverified
@@ -350,6 +410,26 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
           </p>
         )}
       </details>
+      {picking ? <div className="picking-pad" /> : null}
+      {picking && col ? (
+        <BulkBar
+          sections={data.sections.map((s) => ({ id: s.id, name: s.name }))}
+          subs={subs}
+          section={col.id}
+          shown={list.filter((e) => e.mine).map((e) => e.key)}
+          picked={col.entries.filter((e) => picked.has(e.key))}
+          setPicked={setPicked}
+          onDone={(msg, moved) => {
+            setErr('');
+            setPicked(new Set());
+            if (moved) setSec(moved);
+            if (msg) alert(msg);
+            start(() => router.refresh());
+          }}
+          onError={setErr}
+          onClose={stopPicking}
+        />
+      ) : null}
       {editing && userId ? (
         <EntryEditor
           entry={editing}
