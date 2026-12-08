@@ -725,7 +725,14 @@ export default function PlayClient({
             className="doc"
             onClick={(e) => {
               const b = (e.target as HTMLElement).closest<HTMLElement>('.pinchip[data-pin]');
-              if (b && gmap) setShowPin('step:' + b.dataset.pin);
+              if (b && gmap) return setShowPin('step:' + b.dataset.pin);
+              // a compendium item opens its own page, which leads back here
+              const ent = (e.target as HTMLElement).closest<HTMLElement>('.entchip[data-entry]');
+              if (ent) {
+                e.preventDefault();
+                sessionStorage.setItem('wm:from-guide', guide.id);
+                router.push(`/games/${game.id}/compendium/${ent.dataset.entry}?from=${guide.id}`);
+              }
             }}
             dangerouslySetInnerHTML={{ __html: r.html || '<p class="mute">Your guide starts here.</p>' }}
           />
@@ -1050,6 +1057,7 @@ export default function PlayClient({
           map={gmap}
           pins={pins}
           onClose={() => setEditingEntry(null)}
+          onTotals={(sid, t) => setSections((all) => all.map((s) => (s.id === sid ? { ...s, totals: t } : s)))}
           onSaved={(n) => {
             setEntries((x) => x.map((v) => (v.id === n.id ? { ...v, ...n, x: n.x ?? null, y: n.y ?? null, unverified: !!n.unverified } : v)));
             setEditingEntry(null);

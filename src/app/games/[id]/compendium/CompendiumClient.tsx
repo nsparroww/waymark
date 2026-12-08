@@ -276,7 +276,7 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
                             {e.name}
                           </Link>
                           {e.count ? (
-                            <span className="entcount" style={{ ['--pc' as string]: col!.color }} title={`Number ${e.nth} of ${e.of}`}>
+                            <span className="entcount" style={{ ['--pc' as string]: col!.color }} title={e.of ? `Number ${e.nth} of ${e.of}` : `Number ${e.nth}`}>
                               {e.count}
                             </span>
                           ) : null}

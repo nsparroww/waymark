@@ -71,7 +71,7 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
           {e.category ? <span className="tag">{e.category}</span> : null}
           {e.count ? (
             <span className="entcount" style={{ ['--pc' as string]: sec.color }}>
-              #{e.nth} of {e.of}
+              {e.of ? `#${e.nth} of ${e.of}` : `#${e.nth}`}
             </span>
           ) : null}
           {e.unverified ? (

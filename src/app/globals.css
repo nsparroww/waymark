@@ -838,3 +838,5 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 .scrolljump:focus-visible{outline:2px solid var(--blaze);outline-offset:2px}
 @media print{.scrolljump{display:none}}
 .backguide{display:inline-flex;align-items:center;min-height:44px;font-weight:700;text-decoration:none;color:var(--ink)}
+.edrow.edrow2{grid-template-columns:1fr 1fr}
+.edhint{margin:-4px 0 4px;font-size:13px;color:var(--mute)}

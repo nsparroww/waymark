@@ -52,7 +52,8 @@ export function applyCounts<T extends Countable>(list: T[], totals: Record<strin
   const seen = new Map<string, number>();
   return list.map((e) => {
     const g = countGroup(totals[e.sectionId], e.sectionId, e.category || '');
-    if (!g) return e;
+    // a number set by hand still shows while the category has no total yet ("#3")
+    if (!g) return e.num && e.num > 0 ? { ...e, nth: e.num, count: `#${e.num}` } : e;
     const auto = (seen.get(g.key) || 0) + 1;
     seen.set(g.key, auto);
     const nth = e.num && e.num > 0 ? e.num : auto;

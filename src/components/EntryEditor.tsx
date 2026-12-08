@@ -3,11 +3,12 @@
 // Edit (or delete) a compendium entry you created: name, category, sub-category, where, notes,
 // a picture and any extra details (style, era, price…). Saves straight to Supabase; RLS only
 // lets the entry's creator change it.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { uploadImage } from '@/lib/upload';
 import { mediaUrl } from '@/lib/media';
-import { cleanDetails, DETAIL_IDEAS, entryFields } from '@/lib/entries';
+import { cleanDetails, cleanTotals, DETAIL_IDEAS, entryFields, type Totals } from '@/lib/entries';
+import { saveTotal } from '@/lib/counts';
 import { useKeyboard } from '@/lib/useKeyboard';
 import type { Detail } from '@/lib/types';
 import type { GameMap, MapPin } from '@/components/MapView';
@@ -54,6 +55,7 @@ export default function EntryEditor({
   deleteNote,
   map,
   pins = [],
+  onTotals,
 }: {
   entry: EditEntry;
   userId: string;
@@ -68,10 +70,42 @@ export default function EntryEditor({
   map?: GameMap | null;
   /** other pins, shown while placing */
   pins?: MapPin[];
+  /** a category's totals changed (the "out of" box) */
+  onTotals?: (sectionId: string, totals: Totals) => void;
 }) {
   useKeyboard();
   const [f, setF] = useState({ ...entry, details: entry.details?.length ? entry.details : [] });
   const [num, setNum] = useState(entry.num ? String(entry.num) : '');
+  // "out of": the total of the entry's group (its sub-category's own total, else the whole category's)
+  const [totals, setTotals] = useState<Totals | null>(null);
+  const [outOf, setOutOf] = useState('');
+  const [outEdited, setOutEdited] = useState(false);
+  const sub = f.category.trim();
+  const totalKey = (t: Totals) => (sub && (t[sub] || !t['']) ? sub : '');
+  const curTotal = totals ? totals[totalKey(totals)] || null : null;
+  useEffect(() => {
+    let live = true;
+    supabaseBrowser()
+      .from('compendium_sections')
+      .select('*')
+      .eq('id', f.sectionId)
+      .maybeSingle()
+      .then(({ data }: { data: Record<string, unknown> | null }) => {
+        if (live) setTotals(cleanTotals(data?.totals));
+      });
+    return () => {
+      live = false;
+    };
+  }, [f.sectionId]);
+  // typing "3/26" in the number box fills both boxes
+  const typeNum = (v: string) => {
+    const m = v.match(/^\s*(\d*)\s*[/|]\s*(\d*)/);
+    if (m) {
+      setNum(m[1].slice(0, 5));
+      setOutOf(m[2].slice(0, 5));
+      setOutEdited(true);
+    } else setNum(v.replace(/[^\d]/g, '').slice(0, 5));
+  };
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [picking, setPicking] = useState(false);
@@ -104,6 +138,10 @@ export default function EntryEditor({
     if (!name) return setErr('Give the entry a name.');
     const n = num.trim() ? Math.floor(Number(num)) : null;
     if (n !== null && !(n > 0 && n < 100000)) return setErr('The number must be a whole number, like 12.');
+    const shown = outEdited ? outOf : curTotal ? String(curTotal) : '';
+    const total = shown.trim() ? Math.floor(Number(shown)) : null;
+    if (total !== null && !(total > 0 && total < 100000)) return setErr('“Out of” must be a whole number, like 26.');
+    if (total !== null && n !== null && n > total) return setErr(`The number (${n}) is bigger than the total (${total}).`);
     setBusy(true);
     setErr('');
     const { data, error } = await supabaseBrowser()
@@ -139,6 +177,15 @@ export default function EntryEditor({
         return setErr(pinErr);
       }
       row = { ...data, map_x: spot?.x ?? null, map_y: spot?.y ?? null };
+    }
+    // the total belongs to the category (or sub-category), shared by every entry in it
+    if (outEdited && totals && total !== curTotal) {
+      const res = await saveTotal(f.sectionId, totals, totalKey(totals), total);
+      if (typeof res === 'string') {
+        setBusy(false);
+        return setErr(`${res} The entry itself was saved.`);
+      }
+      onTotals?.(f.sectionId, res);
     }
     setBusy(false);
     onSaved(rowToEditEntry(row));
@@ -194,10 +241,28 @@ export default function EntryEditor({
             </datalist>
           </label>
         </div>
-        <label className="edf">
-          <span>Number (optional)</span>
-          <input type="text" inputMode="numeric" value={num} onChange={(e) => setNum(e.target.value.replace(/[^\d]/g, '').slice(0, 5))} placeholder="Counted for you; set it only if the game numbers it differently" />
-        </label>
+        <div className="edrow edrow2">
+          <label className="edf">
+            <span>Number</span>
+            <input type="text" inputMode="numeric" value={num} onChange={(e) => typeNum(e.target.value)} placeholder="e.g. 3" />
+          </label>
+          <label className="edf">
+            <span>Out of</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={outEdited ? outOf : curTotal ? String(curTotal) : ''}
+              onChange={(e) => {
+                setOutOf(e.target.value.replace(/[^\d]/g, '').slice(0, 5));
+                setOutEdited(true);
+              }}
+              placeholder="e.g. 26"
+            />
+          </label>
+        </div>
+        <p className="edhint">
+          Shows as {num ? num : 'n'}/{(outEdited ? outOf : curTotal) || 'total'}. “Out of” is shared by every item in {sub ? `“${sub}”` : 'this category'}. Leave the number empty to count in the order you add them.
+        </p>
         <label className="edf">
           <span>Where to find it</span>
           <input type="text" value={f.location} onChange={(e) => set({ location: e.target.value })} maxLength={200} />
