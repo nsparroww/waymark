@@ -175,8 +175,31 @@ export default function GuideReader({
     if (!spoil) doc.querySelectorAll('.sp.on').forEach((s) => s.classList.remove('on'));
   }, [spoil]);
 
-  // jump to where the reader stopped
+  // links can land on a step: #next (where this reader stopped) or #c-… (one step, e.g. from search)
   const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current) return;
+    const h = decodeURIComponent(location.hash.slice(1));
+    if (h === 'next' && nextId) {
+      jumped.current = true;
+      setTimeout(() => goNext(false), 80);
+    } else if (h.startsWith('c-')) {
+      const c = docRef.current?.querySelector<HTMLElement>(`input[data-c="${CSS.escape(h)}"]`)?.closest<HTMLElement>('.chk');
+      if (!c) return;
+      jumped.current = true;
+      let d = c.closest('details');
+      while (d) {
+        d.open = true;
+        d = d.parentElement?.closest('details') || null;
+      }
+      setTimeout(() => {
+        c.scrollIntoView({ block: 'center' });
+        c.animate([{ background: 'color-mix(in srgb,#ff5a1f 30%,transparent)' }, { background: 'transparent' }], { duration: 2200 });
+      }, 80);
+    }
+  }, [nextId, goNext]);
+
+  // jump to where the reader stopped
   useEffect(() => {
     if (jumped.current || !follow || !done.size || !nextId) return;
     jumped.current = true;
@@ -565,8 +588,8 @@ export default function GuideReader({
                   Sign in to track
                 </Link>
               )}
-              <Link className="btn" href={`/games/${game.id}/compendium`}>
-                Open compendium
+              <Link className="btn" href={`/games/${game.id}/compendium/${dlgEntry.key}`}>
+                Full details
               </Link>
               <button type="button" className="btn" onClick={() => setDlgKey(null)}>
                 Close

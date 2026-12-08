@@ -28,8 +28,8 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
   const subcats = useMemo(() => Object.fromEntries(data.sections.map((s) => [s.id, [...new Set(s.entries.map((e) => e.category.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b))])), [data]);
   const subs = col ? subcats[col.id] || [] : [];
   const mapPins = useMemo(
-    () => (col?.entries || []).filter((e) => e.x != null && e.y != null).map((e) => ({ id: e.key, x: e.x!, y: e.y!, label: e.name, note: e.location, color: col!.color, group: col!.name })),
-    [col],
+    () => (col?.entries || []).filter((e) => e.x != null && e.y != null).map((e) => ({ id: e.key, x: e.x!, y: e.y!, label: e.name, note: e.location, color: col!.color, group: col!.name, href: `/games/${game.id}/compendium/${e.key}`, image: e.image })),
+    [col, game.id],
   );
   const login = `/login?next=${encodeURIComponent(`/games/${game.id}/compendium`)}`;
 
@@ -214,7 +214,9 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
                       </span>
                       <div>
                         <h3>
-                          {e.name}
+                          <Link className="entlink" href={`/games/${game.id}/compendium/${e.key}`}>
+                            {e.name}
+                          </Link>
                           {e.unverified ? (
                             <span className="unv" title="Not confirmed yet">
                               Unverified

@@ -38,8 +38,8 @@ export default function MapPage({
     () =>
       placed
         .filter(({ e, s }) => !off.has(s.id) && (!hideFound || !collected.has(e.key)) && (!term || `${e.name} ${e.location}`.toLowerCase().includes(term)))
-        .map(({ e, s }) => ({ id: e.key, x: e.x!, y: e.y!, label: e.name, note: [e.location, e.note].filter(Boolean).join(' · '), color: s.color, group: s.name })),
-    [placed, off, hideFound, collected, term],
+        .map(({ e, s }) => ({ id: e.key, x: e.x!, y: e.y!, label: e.name, note: [e.location, e.note].filter(Boolean).join(' · '), color: s.color, group: e.category ? `${s.name} · ${e.category}` : s.name, href: `/games/${game.id}/compendium/${e.key}`, image: e.image })),
+    [placed, off, hideFound, collected, term, game.id],
   );
   const matches = term ? pins.slice(0, 8) : [];
 

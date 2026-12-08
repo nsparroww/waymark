@@ -1,0 +1,44 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { currentUser, supabaseServer } from '@/lib/supabase/server';
+import { loadCompendium } from '@/lib/compendium';
+import EntryPage from './EntryPage';
+
+export async function generateMetadata(props: PageProps<'/games/[id]/compendium/[key]'>): Promise<Metadata> {
+  const { id, key } = await props.params;
+  const sb = await supabaseServer();
+  const [{ data: g }, { data: e }] = await Promise.all([
+    sb.from('games').select('name').eq('id', id).maybeSingle(),
+    sb.from('compendium_entries').select('name,location,note').eq('game_id', id).eq('key', key).maybeSingle(),
+  ]);
+  if (!g || !e) return { title: 'Not found' };
+  return { title: `${e.name} · ${g.name}`, description: [e.location && `Where: ${e.location}`, e.note].filter(Boolean).join(' · ') || undefined };
+}
+
+export default async function Page(props: PageProps<'/games/[id]/compendium/[key]'>) {
+  const { id, key } = await props.params;
+  const { sb, user } = await currentUser();
+  const { data: game } = await sb.from('games').select('id,name').eq('id', id).maybeSingle();
+  if (!game) notFound();
+  const [comp, { data: gmap }] = await Promise.all([loadCompendium(sb, id, user?.id), sb.from('game_maps').select('*').eq('game_id', id).maybeSingle()]);
+  const sec = comp.sections.find((s) => s.entries.some((e) => e.key === key));
+  const entry = sec?.entries.find((e) => e.key === key);
+  if (!sec || !entry) notFound();
+  return (
+    <>
+      <div className="wrap crumb" style={{ paddingTop: 18 }}>
+        <Link href={`/games/${game.id}`}>{game.name}</Link> / <Link href={`/games/${game.id}/compendium?section=${sec.id}`}>{sec.name}</Link>
+        {entry.category ? ` / ${entry.category}` : ''}
+      </div>
+      <EntryPage
+        game={game}
+        data={comp}
+        sectionId={sec.id}
+        entryKey={key}
+        userId={user?.id}
+        gameMap={gmap ? { src: gmap.src, height: gmap.height, tiles: gmap.tiles ?? null, width: gmap.width ?? null, heightPx: gmap.height_px ?? null, maxZoom: gmap.max_zoom ?? null } : null}
+      />
+    </>
+  );
+}

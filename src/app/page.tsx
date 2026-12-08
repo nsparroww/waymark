@@ -1,10 +1,10 @@
+import { continueReading } from '@/lib/hub';
 import Link from 'next/link';
 import { currentUser } from '@/lib/supabase/server';
-import { listGuides, myProgress, GUIDE_LIST } from '@/lib/queries';
+import { listGuides, myProgress } from '@/lib/queries';
 import { bySeries, GameCard, GuideRow, SortSeg, TypeBadge, TypeChips } from '@/components/bits';
 import { HOLLOW, pinG } from '@/lib/art';
-import { render } from '@/lib/format';
-import type { Game, GuideDoc, GuideListItem } from '@/lib/types';
+import type { Game, GuideDoc } from '@/lib/types';
 
 export default async function Home(props: PageProps<'/'>) {
   const sp = await props.searchParams;
@@ -28,24 +28,7 @@ export default async function Home(props: PageProps<'/'>) {
   const shelves = bySeries(allGames, true);
 
   // Continue where you left off
-  let cont: { g: GuideListItem; done: number; next?: string }[] = [];
-  if (user && prog.size) {
-    const ids = [...prog.keys()];
-    const { data } = await sb.from('guides').select(GUIDE_LIST + ',body,pins,images,map,game_id').in('id', ids);
-    const rows = (data || []) as unknown as (GuideListItem & GuideDoc)[];
-    const { data: mine } = await sb.from('guide_progress').select('guide_id,check_id').eq('user_id', user.id).in('guide_id', ids);
-    const doneSet = new Set((mine || []).map((r) => r.guide_id + '|' + r.check_id));
-    cont = rows
-      .map((g) => {
-        const r = render(g);
-        const done = r.checks.filter((c) => doneSet.has(g.id + '|' + c)).length;
-        const next = r.checks.find((c) => !doneSet.has(g.id + '|' + c));
-        return { g, done, next: next ? r.checkText[next] : undefined, last: prog.get(g.id)?.last || '' };
-      })
-      .filter((x) => x.done > 0 && x.next)
-      .sort((a, b) => b.last.localeCompare(a.last))
-      .slice(0, 3);
-  }
+  const cont = await continueReading(sb, user?.id, prog);
 
   const feat = guides.find((g) => g.pin_count > 0) || guides[0];
   const { data: featDoc } = feat ? await sb.from('guides').select('pins,map').eq('id', feat.id).single() : { data: null };

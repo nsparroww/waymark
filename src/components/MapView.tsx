@@ -10,7 +10,7 @@ import { esc } from '@/lib/format';
 import { mediaUrl } from '@/lib/media';
 
 export type GameMap = { src: string; height: number; tiles?: string | null; width?: number | null; heightPx?: number | null; maxZoom?: number | null };
-export type MapPin = { id: string; x: number; y: number; label: string; note?: string; color?: string; group?: string };
+export type MapPin = { id: string; x: number; y: number; label: string; note?: string; color?: string; group?: string; href?: string; image?: string | null };
 
 type Props = {
   map: GameMap;
@@ -21,6 +21,8 @@ type Props = {
   toggleFound?: (id: string) => void;
   /** pin to open and centre on */
   focus?: string | null;
+  /** centre on the focused pin without opening its pop-up */
+  quiet?: boolean;
   className?: string;
 };
 
@@ -77,7 +79,7 @@ function matchEdge(node: HTMLElement, src: string) {
 
 type State = { L?: LWithCluster; m?: Leaflet.Map; cluster?: Leaflet.LayerGroup; placed?: Leaflet.Marker; ro?: ResizeObserver; markers: Map<string, Leaflet.Marker> };
 
-export default function MapView({ map, pins, onPlace, placed, isFound, toggleFound, focus, className = '' }: Props) {
+export default function MapView({ map, pins, onPlace, placed, isFound, toggleFound, focus, quiet, className = '' }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const st = useRef<State>({ markers: new Map() });
   const cb = useRef({ onPlace, isFound, toggleFound });
@@ -163,7 +165,8 @@ export default function MapView({ map, pins, onPlace, placed, isFound, toggleFou
             const div = document.createElement('div');
             div.className = 'lpop';
             const f = !!cb.current.isFound?.(p.id);
-            div.innerHTML = `${p.group ? `<div class="lpop-g" style="--c:${esc(p.color || '#0f8a8a')}">${esc(p.group)}</div>` : ''}<b>${esc(p.label)}</b>${p.note ? `<p>${esc(p.note)}</p>` : ''}${cb.current.toggleFound ? `<button type="button" class="btn sm ${f ? '' : 'pri'}">${f ? 'Found · undo' : 'Mark found'}</button>` : ''}`;
+            const img = p.image ? mediaUrl(p.image) : '';
+            div.innerHTML = `${img ? `<img class="lpop-img" src="${esc(img)}" alt="">` : ''}${p.group ? `<div class="lpop-g" style="--c:${esc(p.color || '#0f8a8a')}">${esc(p.group)}</div>` : ''}<b>${esc(p.label)}</b>${p.note ? `<p>${esc(p.note)}</p>` : ''}<div class="lpop-a">${cb.current.toggleFound ? `<button type="button" class="btn sm ${f ? '' : 'pri'}">${f ? 'Found · undo' : 'Mark found'}</button>` : ''}${p.href ? `<a class="btn sm" href="${esc(p.href)}">Details</a>` : ''}</div>`;
             div.querySelector('button')?.addEventListener('click', () => {
               cb.current.toggleFound?.(p.id);
               mk.closePopup();
@@ -204,10 +207,12 @@ export default function MapView({ map, pins, onPlace, placed, isFound, toggleFou
     const t = setTimeout(() => {
       const mk = st.current.markers.get(focus);
       const c = st.current.cluster as unknown as { zoomToShowLayer?: (l: Leaflet.Layer, cb: () => void) => void } | undefined;
-      if (mk && c?.zoomToShowLayer) c.zoomToShowLayer(mk, () => mk.openPopup());
+      const m = st.current.m;
+      if (mk && quiet && m) m.setView(mk.getLatLng(), Math.min(m.getMaxZoom(), m.getZoom() + 2), { animate: false });
+      else if (mk && c?.zoomToShowLayer) c.zoomToShowLayer(mk, () => mk.openPopup());
     }, 80);
     return () => clearTimeout(t);
-  }, [focus, pinKey]);
+  }, [focus, pinKey, quiet]);
 
-  return <div ref={el} className={'lmap ' + className} />;
+  return <div ref={el} className={'lmap ' + (onPlace ? 'placing ' : '') + className} />;
 }

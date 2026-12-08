@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+/* eslint-disable @next/next/no-img-element -- the map preview is a user upload or a site file */
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { currentUser, supabaseServer } from '@/lib/supabase/server';
@@ -7,6 +8,8 @@ import { loadCompendium } from '@/lib/compendium';
 import { Cover, GuideRow, SortSeg, TypeChips } from '@/components/bits';
 import type { Game } from '@/lib/types';
 import { startPlaythrough } from '@/app/play/actions';
+import { continueReading, latestForGame } from '@/lib/hub';
+import { mediaUrl } from '@/lib/media';
 
 export async function generateMetadata(props: PageProps<'/games/[id]'>): Promise<Metadata> {
   const { id } = await props.params;
@@ -24,12 +27,15 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
   const { data } = await sb.from('games').select('*').eq('id', id).maybeSingle();
   if (!data) notFound();
   const g = data as Game;
-  const [all, prog, comp] = await Promise.all([listGuides(sb, { game: id, sort }), myProgress(sb, user?.id), loadCompendium(sb, id, user?.id)]);
+  const [all, prog, comp, { data: gmap }] = await Promise.all([listGuides(sb, { game: id, sort }), myProgress(sb, user?.id), loadCompendium(sb, id, user?.id), sb.from('game_maps').select('src').eq('game_id', id).maybeSingle()]);
+  const [cont, latest] = await Promise.all([continueReading(sb, user?.id, prog, { game: id, limit: 3 }), latestForGame(sb, id, comp.sections)]);
+  const pinned = Object.values(comp.entries).filter((e) => e.x != null).length;
   const { data: drafts } = user
     ? await sb.from('guides').select('id,title,check_count,updated_at').eq('game_id', id).eq('author_id', user.id).eq('status', 'draft').order('updated_at', { ascending: false })
     : { data: null };
   const shown = type ? all.filter((x) => x.type === type) : all;
   const total = Object.keys(comp.entries).length;
+  const pct = total ? Math.round((comp.collected.length / total) * 100) : 0;
   return (
     <>
       <section className="wrap gban">
@@ -76,41 +82,75 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
         </div>
       </section>
 
-      <section className="wrap">
-        <div className="contrib">
-          <div>
-            <h2>Write while you play</h2>
-            <p className="mute">
-              Play mode is a private draft built for your phone: tap to add a step, a mission, a missable or a screenshot as you go. Anything collectible goes into the{' '}
-              {g.name} compendium at the same time, so the guide and the compendium fill up together. Publish when you are ready.
-            </p>
-            <form action={startPlaythrough} className="contrib-types">
-              <input type="hidden" name="game" value={g.id} />
-              {(
-                [
-                  ['complete', '100% walkthrough'],
-                  ['story', 'Story only'],
-                  ['collect', 'Collectibles'],
-                  ['speedrun', 'Speedrun'],
-                  ['lore', 'Lore'],
-                ] as const
-              ).map(([t, label]) => (
-                <button key={t} className="chip" type="submit" name="type" value={t}>
-                  {label}
-                </button>
-              ))}
-            </form>
+      <section className="wrap hub">
+        <form className="hub-search" action="/search" role="search">
+          <input type="hidden" name="game" value={g.id} />
+          <input type="search" name="q" placeholder={`Search ${g.name}: items, steps, places…`} aria-label={`Search ${g.name}`} />
+          <button className="btn" type="submit">
+            Search
+          </button>
+        </form>
+        <div className="hub-grid">
+          <div className="hub-card">
+            <h2>Your progress</h2>
+            {user ? (
+              <>
+                {total ? (
+                  <div className="prog">
+                    <div className="bar">
+                      <b style={{ width: `${pct}%` }} />
+                    </div>
+                    <span>
+                      {comp.collected.length} of {total} collected · {pct}%
+                    </span>
+                  </div>
+                ) : null}
+                {cont.length ? (
+                  <ul className="hub-cont">
+                    {cont.map((c) => (
+                      <li key={c.g.id}>
+                        <Link href={`/guides/${c.g.id}#next`}>
+                          <b>Continue: {c.next}</b>
+                          <span className="mute small">
+                            {c.g.title} · {c.done} of {c.total} steps
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mute small">Tick steps in a guide and you can pick up right where you stopped from here.</p>
+                )}
+              </>
+            ) : (
+              <p className="mute small">
+                <Link href={`/login?next=/games/${g.id}`}>Sign in</Link> to track what you have collected and continue guides where you left off.
+              </p>
+            )}
           </div>
-          {drafts?.length ? (
-            <div className="mydrafts">
-              <b>Your drafts</b>
-              {drafts.map((d) => (
-                <Link key={d.id} href={`/play/${d.id}`}>
-                  {d.title} <span className="mute">· {d.check_count} steps</span>
-                </Link>
-              ))}
+          <Link className="hub-card hub-map" href={`/games/${g.id}/map`}>
+            {gmap ? <img src={mediaUrl(gmap.src)} alt="" loading="lazy" /> : null}
+            <div className="hub-map-t">
+              <h2>Interactive map</h2>
+              <span className="small">{gmap ? `${pinned} location${pinned === 1 ? '' : 's'} pinned` : 'No map yet'}</span>
             </div>
-          ) : null}
+          </Link>
+          <div className="hub-card">
+            <h2>Latest additions</h2>
+            {latest.length ? (
+              <ul className="hub-latest">
+                {latest.map((l) => (
+                  <li key={l.href + l.at}>
+                    <i style={{ background: l.color || 'var(--ink)' }} aria-hidden="true" />
+                    <Link href={l.href}>{l.title}</Link>
+                    <span className="mute small">{l.sub}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mute small">Nothing yet. New compendium entries and guide updates show up here.</p>
+            )}
+          </div>
         </div>
       </section>
 
@@ -164,6 +204,43 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
           ) : (
             <div className="empty">No guides for {g.name} yet. Be the first: 100%, lore, speedrun or anything in between.</div>
           )}
+        </div>
+      </section>
+      <section className="wrap">
+        <div className="contrib">
+          <div>
+            <h2>Write while you play</h2>
+            <p className="mute">
+              Play mode is a private draft built for your phone: tap to add a step, a mission, a missable or a screenshot as you go. Anything collectible goes into the{' '}
+              {g.name} compendium at the same time, so the guide and the compendium fill up together. Publish when you are ready.
+            </p>
+            <form action={startPlaythrough} className="contrib-types">
+              <input type="hidden" name="game" value={g.id} />
+              {(
+                [
+                  ['complete', '100% walkthrough'],
+                  ['story', 'Story only'],
+                  ['collect', 'Collectibles'],
+                  ['speedrun', 'Speedrun'],
+                  ['lore', 'Lore'],
+                ] as const
+              ).map(([t, label]) => (
+                <button key={t} className="chip" type="submit" name="type" value={t}>
+                  {label}
+                </button>
+              ))}
+            </form>
+          </div>
+          {drafts?.length ? (
+            <div className="mydrafts">
+              <b>Your drafts</b>
+              {drafts.map((d) => (
+                <Link key={d.id} href={`/play/${d.id}`}>
+                  {d.title} <span className="mute">· {d.check_count} steps</span>
+                </Link>
+              ))}
+            </div>
+          ) : null}
         </div>
       </section>
     </>
