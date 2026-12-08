@@ -29,7 +29,7 @@ async function full(): Promise<MetadataRoute.Sitemap> {
     lists.add(`/games/${c.game_id}/checklist?section=${c.section_id}`);
     if (c.category?.trim()) lists.add(`/games/${c.game_id}/checklist?section=${c.section_id}&sub=${encodeURIComponent(c.category.trim())}`);
   }
-  const url = (p: string, lastModified?: string, priority?: number): MetadataRoute.Sitemap[number] => ({ url: SITE + p, ...(lastModified ? { lastModified } : {}), ...(priority ? { priority } : {}) });
+  const url = (p: string, lastModified?: string, priority?: number): MetadataRoute.Sitemap[number] => ({ url: SITE + p, ...(lastModified ? { lastModified: new Date(lastModified).toISOString().slice(0, 19) + 'Z' } : {}), ...(priority ? { priority } : {}) });
   const withMap = new Set((maps || []).map((m) => m.game_id));
   const withEntries = new Set((entries || []).map((e) => e.game_id));
   const authors = new Set<string>();
