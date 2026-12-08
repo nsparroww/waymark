@@ -8,9 +8,10 @@ import { COMP_COLORS, render } from '@/lib/format';
 import { parseNotes } from '@/lib/shorthand';
 import { uniqueId, uploadImage } from '@/lib/upload';
 import type { EntryInfo, Game } from '@/lib/types';
-import { addCollectible, addImage, appendLines, pasteNotes, publishDraft, renameDraft, undoLast, type NewEntry, type PlayResult } from '../actions';
+import MapView, { type GameMap } from '@/components/MapView';
+import { addCollectible, addImage, appendLines, pasteNotes, placeEntry, publishDraft, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
 
-type Mode = 'mission' | 'step' | 'collect' | 'warn' | 'tip' | 'note' | 'photo' | 'paste';
+type Mode = 'mission' | 'step' | 'collect' | 'warn' | 'tip' | 'note' | 'photo' | 'paste' | 'map';
 type Undo = { text: string; keys?: string[]; imageKey?: string; label: string };
 
 const MODES: { k: Mode; label: string; icon: string; hint: string }[] = [
@@ -22,6 +23,7 @@ const MODES: { k: Mode; label: string; icon: string; hint: string }[] = [
   { k: 'tip', label: 'Tip', icon: '»', hint: 'A shortcut, a trick, an easier way' },
   { k: 'note', label: 'Text', icon: '¶', hint: 'Any explanation or story context' },
   { k: 'paste', label: 'Notes', icon: '⇣', hint: '' },
+  { k: 'map', label: 'Map', icon: '⌖', hint: '' },
 ];
 const SECTION_IDEAS = ['Collectibles', 'Story missions', 'Side missions', 'Activities', 'Vehicles', 'Weapons', 'Outfits', 'Trophies'];
 
@@ -31,12 +33,14 @@ export default function PlayClient({
   game,
   sections: initialSections,
   entries: initialEntries,
+  gameMap,
 }: {
   userId: string;
   guide: { id: string; title: string; body: string; images: Record<string, string>; status: string; gameId: string };
   game: Pick<Game, 'id' | 'name' | 'art' | 'cover_url'>;
   sections: { id: string; name: string }[];
   entries: NewEntry[];
+  gameMap: (GameMap & { mine: boolean }) | null;
 }) {
   const router = useRouter();
   const [body, setBody] = useState(guide.body);
@@ -52,6 +56,12 @@ export default function PlayClient({
   const [col, setCol] = useState({ section: '', newSection: '', location: '', note: '' });
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState<Undo[]>([]);
+  const [gmap, setGmap] = useState(gameMap);
+  const [spot, setSpot] = useState<{ x: number; y: number } | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [pickSpot, setPickSpot] = useState<{ x: number; y: number } | null>(null);
+  const [placeKey, setPlaceKey] = useState('');
+  const mapFileRef = useRef<HTMLInputElement>(null);
   const [toastMsg, setToastMsg] = useState('');
   const toastT = useRef<ReturnType<typeof setTimeout>>(undefined);
   const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -81,6 +91,8 @@ export default function PlayClient({
     }
     return m;
   }, [sections, entries]);
+  const pins = useMemo(() => entries.filter((e) => e.x != null && e.y != null).map((e) => ({ id: e.key, x: e.x!, y: e.y!, cat: 'collect', label: e.name, note: e.location })), [entries]);
+  const unplaced = entries.filter((e) => e.x == null);
   const r = useMemo(() => render({ id: guide.id, game_id: guide.gameId, title, body, pins: [], images, map: null }, entryMap), [guide.id, guide.gameId, title, body, images, entryMap]);
   const missables = (body.match(/^:::warn/gm) || []).length;
   const linked = Object.keys(r.entryChecks).length;
@@ -96,7 +108,7 @@ export default function PlayClient({
     if (res.body !== undefined) setBody(res.body);
     if (res.images) setImages(res.images);
     if (res.sections?.length) setSections((s) => [...s, ...res.sections!]);
-    if (res.entries?.length) setEntries((e) => [...e, ...res.entries!]);
+    if (res.entries?.length) setEntries((e) => [...e.filter((x) => !res.entries!.some((n) => n.key === x.key)), ...res.entries!]);
     if (u) setUndo((s) => [...s.slice(-19), u]);
     scrollEnd();
     return true;
@@ -135,7 +147,7 @@ export default function PlayClient({
           toast('Pick a compendium section first.');
           return;
         }
-        const res = await addCollectible(guide.id, { section, name: t, location: col.location, note: col.note, unverified: unv });
+        const res = await addCollectible(guide.id, { section, name: t, location: col.location, note: col.note, unverified: unv, x: spot?.x ?? null, y: spot?.y ?? null });
         if (apply(res, res.added ? { text: res.added, keys: res.keys, label: 'collectible' } : undefined)) {
           const sid = res.sections?.[0]?.id || (col.section === '__new' ? sections.find((s) => s.name.toLowerCase() === section.toLowerCase())?.id : col.section);
           if (sid) {
@@ -144,6 +156,8 @@ export default function PlayClient({
           } else setCol((c) => ({ ...c, location: '', note: '' }));
           setText('');
           setUnv(false);
+          setSpot(null);
+          if (res.reused && res.entries?.length) setEntries((e) => e.map((x) => (x.key === res.entries![0].key ? res.entries![0] : x)));
           toast(res.reused ? 'Already in the compendium, linked this step to it' : `Added to the compendium${res.entries?.[0]?.unverified ? ' (unverified)' : ''}`);
         }
       } else if (mode === 'paste') {
@@ -183,6 +197,33 @@ export default function PlayClient({
       }
     }
     if (fileRef.current) fileRef.current.value = '';
+  }
+
+  async function onMapFile(files: FileList | null) {
+    const f = files?.[0];
+    if (!f || !f.type.startsWith('image/')) return;
+    try {
+      toast('Uploading the map…');
+      const { path, w, h } = await uploadImage(userId, f, 3200);
+      const res = await setGameMap(game.id, path, w, h);
+      if (res.error) toast(res.error);
+      else {
+        setGmap({ ...res.map!, mine: true });
+        toast('Map saved. Tap a spot to place things on it.');
+      }
+    } catch (e) {
+      toast((e as Error).message);
+    }
+    if (mapFileRef.current) mapFileRef.current.value = '';
+  }
+
+  async function placeExisting(x: number, y: number) {
+    if (!placeKey) return;
+    const res = await placeEntry(game.id, placeKey, x, y);
+    if (res.error) return toast(res.error);
+    setEntries((e) => e.map((v) => (v.key === placeKey ? res.entry! : v)));
+    toast(`Placed ${res.entry!.name}`);
+    setPlaceKey(unplaced.find((u) => u.key !== placeKey)?.key || '');
   }
 
   async function doUndo() {
@@ -296,12 +337,44 @@ export default function PlayClient({
         {mode && current ? (
           <form className="sheet" onSubmit={submit}>
             <div className="sheet-h">
-              <b>{mode === 'paste' ? 'Paste your notes' : `Add ${current.label.toLowerCase()}`}</b>
+              <b>{mode === 'paste' ? 'Paste your notes' : mode === 'map' ? `${game.name} map` : `Add ${current.label.toLowerCase()}`}</b>
               <button type="button" className="x" onClick={() => setMode(null)} aria-label="Close">
                 ×
               </button>
             </div>
-            {mode === 'paste' ? (
+            {mode === 'map' ? (
+              gmap ? (
+                <div className="mapsheet">
+                  <MapView map={gmap} pins={pins} onPlace={placeKey ? placeExisting : undefined} />
+                  <div className="secpick">
+                    <select value={placeKey} onChange={(e) => setPlaceKey(e.target.value)} aria-label="Entry to place">
+                      <option value="">{unplaced.length ? `Place an entry (${unplaced.length} not on the map yet)…` : 'Move an entry…'}</option>
+                      {(unplaced.length ? unplaced : entries).map((e) => (
+                        <option key={e.key} value={e.key}>
+                          {e.name}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="mute small">{placeKey ? 'Now tap its spot on the map.' : `${pins.length} of ${entries.length} entries are on the map. Pinch or use + to zoom.`}</div>
+                    {gmap.mine ? (
+                      <button type="button" className="linkbtn" style={{ justifySelf: 'start', paddingLeft: 0 }} onClick={() => mapFileRef.current?.click()}>
+                        Replace the map image
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : (
+                <div className="mapempty">
+                  <p>
+                    <b>{game.name} has no map yet.</b> Upload one image of the whole map once: a screenshot of the in-game pause-menu map, zoomed out (or a few stitched together). Then every
+                    compendium entry can be pinned on it.
+                  </p>
+                  <button type="button" className="btn pri" onClick={() => mapFileRef.current?.click()}>
+                    Upload the map image
+                  </button>
+                </div>
+              )
+            ) : mode === 'paste' ? (
               <>
                 <textarea
                   ref={inputRef}
@@ -328,6 +401,29 @@ export default function PlayClient({
               <>
                 <input type="text" value={col.location} onChange={(e) => setCol({ ...col, location: e.target.value })} placeholder="Where: landmark, area, how to reach it" maxLength={200} />
                 <input type="text" value={col.note} onChange={(e) => setCol({ ...col, note: e.target.value })} placeholder="Note (optional): reward, screenshot number…" maxLength={300} />
+                {gmap ? (
+                  <div className="spotrow">
+                    <button
+                      type="button"
+                      className={'btn' + (spot ? '' : ' pri')}
+                      onClick={() => {
+                        setPickSpot(spot);
+                        setPicking(true);
+                      }}
+                    >
+                      {spot ? '📍 Placed on the map · change' : '📍 Place on map'}
+                    </button>
+                    {spot ? (
+                      <button type="button" className="linkbtn" onClick={() => setSpot(null)}>
+                        Remove
+                      </button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <button type="button" className="linkbtn" style={{ justifySelf: 'start', paddingLeft: 0 }} onClick={() => setMode('map')}>
+                    Add a map for {game.name} to pin locations
+                  </button>
+                )}
               </>
             ) : null}
             {needsSection ? (
@@ -353,7 +449,7 @@ export default function PlayClient({
                 ) : null}
               </div>
             ) : null}
-            <div className="sheet-f">
+            <div className="sheet-f" hidden={mode === 'map'}>
               {mode === 'step' || mode === 'collect' ? (
                 <div className="togs">
                   {mode === 'step' ? (
@@ -387,7 +483,35 @@ export default function PlayClient({
           </button>
         </nav>
         <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => onPhotos(e.target.files)} />
+        <input ref={mapFileRef} type="file" accept="image/*" hidden onChange={(e) => onMapFile(e.target.files)} />
       </div>
+      {picking && gmap ? (
+        <div className="mappick" role="dialog" aria-label="Place on the map">
+          <div className="mappick-h">
+            <b>{pickSpot ? 'Placed. Tap again to move it.' : `Tap where ${text.trim() || 'it'} is`}</b>
+            <button type="button" className="x" onClick={() => setPicking(false)} aria-label="Cancel">
+              ×
+            </button>
+          </div>
+          <MapView map={gmap} pins={pins} onPlace={(x, y) => setPickSpot({ x, y })} placed={pickSpot} />
+          <div className="mappick-f">
+            <button type="button" className="btn" onClick={() => setPicking(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn pri"
+              disabled={!pickSpot}
+              onClick={() => {
+                setSpot(pickSpot);
+                setPicking(false);
+              }}
+            >
+              Use this spot
+            </button>
+          </div>
+        </div>
+      ) : null}
       <div className={'toast' + (toastMsg ? ' show' : '')} role="status" aria-live="polite">
         {toastMsg}
       </div>

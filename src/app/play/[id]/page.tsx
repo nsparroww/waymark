@@ -12,10 +12,11 @@ export default async function PlayPage(props: PageProps<'/play/[id]'>) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const { data: g } = await sb.from('guides').select('id,game_id,type,title,body,images,status,author_id').eq('id', id).maybeSingle();
   if (!g || g.author_id !== user.id) notFound();
-  const [{ data: game }, { data: secs }, { data: ents }] = await Promise.all([
+  const [{ data: game }, { data: secs }, { data: ents }, { data: gmap }] = await Promise.all([
     sb.from('games').select('id,name,art,cover_url').eq('id', g.game_id).single(),
     sb.from('compendium_sections').select('id,name').eq('game_id', g.game_id).order('position').order('created_at'),
     sb.from('compendium_entries').select('*').eq('game_id', g.game_id),
+    sb.from('game_maps').select('src,height,created_by').eq('game_id', g.game_id).maybeSingle(),
   ]);
   return (
     <PlayClient
@@ -23,7 +24,8 @@ export default async function PlayPage(props: PageProps<'/play/[id]'>) {
       guide={{ id: g.id, title: g.title, body: g.body, images: g.images || {}, status: g.status, gameId: g.game_id }}
       game={game!}
       sections={secs || []}
-      entries={(ents || []).map((e) => ({ id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: e.section_id, unverified: !!e.unverified }))}
+      entries={(ents || []).map((e) => ({ id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: e.section_id, unverified: !!e.unverified, x: e.map_x ?? null, y: e.map_y ?? null }))}
+      gameMap={gmap ? { src: gmap.src, height: gmap.height, mine: gmap.created_by === user.id } : null}
     />
   );
 }

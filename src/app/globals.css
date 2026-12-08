@@ -415,3 +415,22 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 .play{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 .play .toast{bottom:calc(130px + env(safe-area-inset-bottom))}
 }
+/* game maps */
+.mapview .mapbox{height:min(52svh,520px);flex:none}
+.mapview .pininfo{margin-top:8px;font-size:15px}
+.mapview .pininfo h3{font-size:18px;margin:6px 0 4px}
+.mapsheet{display:grid;gap:10px}
+.mapsheet .mapview .mapbox{height:min(42svh,420px)}
+.mapempty p{margin:0 0 12px;font-size:15.5px}
+.spotrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mappick{position:fixed;inset:0;z-index:95;background:var(--bg);display:flex;flex-direction:column;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+.mappick-h{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px}
+.mappick-h .x{border:0;background:none;font-size:28px;width:44px;height:44px;color:var(--mute)}
+.mappick .mapview{flex:1;display:flex;flex-direction:column;min-height:0}
+.mappick .mapview .mapw{flex:1;display:flex;flex-direction:column;min-height:0}
+.mappick .mapview .mapbox{flex:1;height:auto}
+.mappick .pininfo{display:none}
+.mappick-f{display:flex;justify-content:space-between;gap:10px;padding-top:10px}
+.mappick-f .btn{flex:1}
+.cmap{margin:0 0 18px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.cmap-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}

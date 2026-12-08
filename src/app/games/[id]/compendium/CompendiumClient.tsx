@@ -5,10 +5,11 @@ import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { toggleEntry, type CompData } from '@/lib/compendium';
 import { slug } from '@/lib/format';
+import MapView, { type GameMap } from '@/components/MapView';
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
-export default function CompendiumClient({ game, data, signedIn, initialSection }: { game: { id: string; name: string }; data: CompData; signedIn: boolean; initialSection?: string }) {
+export default function CompendiumClient({ game, data, signedIn, initialSection, gameMap }: { game: { id: string; name: string }; data: CompData; signedIn: boolean; initialSection?: string; gameMap?: GameMap | null }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [sec, setSec] = useState(initialSection && data.sections.some((s) => s.id === initialSection) ? initialSection : data.sections[0]?.id);
@@ -17,6 +18,11 @@ export default function CompendiumClient({ game, data, signedIn, initialSection 
   const [err, setErr] = useState('');
   const [collected, setCollected] = useState(() => new Set(data.collected));
   const col = data.sections.find((s) => s.id === sec);
+  const [showMap, setShowMap] = useState(true);
+  const mapPins = useMemo(
+    () => (col?.entries || []).filter((e) => e.x != null && e.y != null).map((e) => ({ id: e.key, x: e.x!, y: e.y!, cat: 'collect', label: e.name, note: e.location })),
+    [col],
+  );
   const login = `/login?next=${encodeURIComponent(`/games/${game.id}/compendium`)}`;
 
   const list = useMemo(() => {
@@ -115,6 +121,19 @@ export default function CompendiumClient({ game, data, signedIn, initialSection 
               </div>
             ) : null}
           </div>
+          {gameMap && mapPins.length ? (
+            <div className="cmap">
+              <div className="cmap-h">
+                <b>
+                  {mapPins.length} of {col?.entries.length} on the map
+                </b>
+                <button type="button" className="linkbtn" onClick={() => setShowMap((v) => !v)}>
+                  {showMap ? 'Hide map' : 'Show map'}
+                </button>
+              </div>
+              {showMap ? <MapView map={gameMap} pins={mapPins} isFound={signedIn ? (k) => collected.has(k) : undefined} toggleFound={signedIn ? (k) => void toggle(k) : undefined} /> : null}
+            </div>
+          ) : null}
           <div className="egrid">
             {list.length ? (
               list.map((e) => {

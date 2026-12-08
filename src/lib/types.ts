@@ -56,4 +56,6 @@ export type EntryInfo = {
   sectionName: string;
   color: string;
   unverified?: boolean;
+  x?: number | null;
+  y?: number | null;
 };

@@ -28,7 +28,7 @@ export async function loadCompendium(sb: SupabaseClient, gameId: string, userId?
   for (const e of ents || []) {
     const s = byId.get(e.section_id);
     if (!s) continue;
-    const info = { id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: s.id, sectionName: s.name, color: s.color, unverified: !!e.unverified };
+    const info = { id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: s.id, sectionName: s.name, color: s.color, unverified: !!e.unverified, x: e.map_x ?? null, y: e.map_y ?? null };
     entries[e.key] = info;
     s.entries.push({ ...info, mine: !!userId && e.created_by === userId });
   }
