@@ -12,7 +12,7 @@ import { loadStepInfo, type StepInfo } from '@/lib/feedback';
 import { GuideFix, StepPanel } from '@/components/Feedback';
 import StepMap from '@/components/StepMap';
 import FollowButton from '@/components/FollowButton';
-import type { GameMap, MapPin } from '@/components/MapView';
+import MapView, { type GameMap, type MapPin } from '@/components/MapView';
 import { isStepPin, STEP_COLOR } from '@/lib/steppins';
 
 type Meta = { type: GuideType; version: number; updated_at: string; like_count: number; author: string; authorId?: string | null; isMine: boolean };
@@ -65,7 +65,19 @@ export default function GuideReader({
   const localKey = 'wm:p:' + guide.id;
   const hasMap = !!(guide.map && guide.pins.length);
   // step pins sit on the game map (guides without their own map)
-  const stepPins = useMemo<MapPin[]>(() => (gameMap && !hasMap ? guide.pins.filter(isStepPin).map((p) => ({ id: p.id, x: p.x, y: p.y, label: p.label, color: STEP_COLOR })) : []), [gameMap, hasMap, guide.pins]);
+  const stepPins = useMemo<MapPin[]>(() => (gameMap && !hasMap ? guide.pins.filter(isStepPin).map((p) => ({ id: p.id, x: p.x, y: p.y, label: p.label, color: STEP_COLOR, group: 'Steps' })) : []), [gameMap, hasMap, guide.pins]);
+  // compendium items this guide links to, where they are on the map ("e:" + key)
+  const entryPins = useMemo<MapPin[]>(
+    () =>
+      gameMap && !hasMap
+        ? Object.keys(r.entryChecks)
+            .map((k) => comp.entries[k])
+            .filter((e) => e && e.x != null && e.y != null)
+            .map((e) => ({ id: 'e:' + e.key, x: e.x!, y: e.y!, label: e.name, note: e.location, color: e.color, group: e.sectionName, href: `/games/${game.id}/compendium/${e.key}`, image: e.image }))
+        : [],
+    [gameMap, hasMap, r.entryChecks, comp.entries, game.id],
+  );
+  const guidePins = useMemo(() => [...stepPins, ...entryPins], [stepPins, entryPins]);
   const [stepMap, setStepMap] = useState<string | null>(null);
 
   const [done, setDone] = useState<Set<string>>(() => new Set(initialProgress || []));
@@ -610,9 +622,9 @@ export default function GuideReader({
             </>
           ) : null}
           <div className="tools">
-            {stepPins.length ? (
+            {guidePins.length ? (
               <button type="button" className="btn sm" onClick={() => setStepMap('')}>
-                📍 Map · {stepPins.length}
+                📍 Map · {guidePins.length}
               </button>
             ) : null}
             {r.checks.length ? (
@@ -801,6 +813,24 @@ export default function GuideReader({
               </p>
             ) : null}
             {dlgEntry.note ? <p>{dlgEntry.note}</p> : null}
+            {gameMap && dlgEntry.x != null && dlgEntry.y != null ? (
+              <div className="dlgmap">
+                <MapView map={gameMap} pins={guidePins.some((p) => p.id === 'e:' + dlgEntry.key) ? guidePins : [...guidePins, { id: 'e:' + dlgEntry.key, x: dlgEntry.x, y: dlgEntry.y, label: dlgEntry.name, color: dlgEntry.color }]} focus={'e:' + dlgEntry.key} quiet />
+                <button
+                  type="button"
+                  className="linkbtn"
+                  onClick={() => {
+                    const k = dlgEntry.key;
+                    setDlgKey(null);
+                    setStepMap('e:' + k);
+                  }}
+                >
+                  ⤢ Bigger map
+                </button>
+              </div>
+            ) : gameMap ? (
+              <p className="mute small">Not on the map yet.</p>
+            ) : null}
             <div className="acts">
               {signedIn ? (
                 <button type="button" className={`btn ${dlgOn ? '' : 'pri'}`} onClick={() => toggleDlgEntry(dlgEntry.key)}>
@@ -882,10 +912,12 @@ export default function GuideReader({
       {stepMap !== null && gameMap ? (
         <StepMap
           map={gameMap}
-          pins={stepPins}
+          pins={guidePins}
+          title={`On the map · ${guidePins.length}`}
           focus={stepMap || null}
-          isFound={(id) => pinFound(id)}
+          isFound={(id) => (id.startsWith('e:') ? hasEntry(id.slice(2)) : pinFound(id))}
           toggleFound={(id) => {
+            if (id.startsWith('e:')) return void toggleDlgEntry(id.slice(2));
             const l = r.pinChecks[id];
             if (l?.length) persist(l, !pinFound(id));
           }}

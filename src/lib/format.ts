@@ -73,7 +73,7 @@ function inl(raw: string, ctx: Ctx) {
   s = s.replace(/@entry\(([\w-]+)\)/g, (_m, id: string) => {
     const e = ctx.entries[id];
     return e
-      ? `<button type="button" class="entchip" data-entry="${esc(id)}" style="--pc:${e.color}" title="Compendium: ${esc(e.sectionName)}">${BOOKSM}${esc(e.name)}${e.count ? `<small class="entnum">${esc(e.count)}</small>` : ''}</button>`
+      ? `<button type="button" class="entchip" data-entry="${esc(id)}" style="--pc:${e.color}" title="Compendium: ${esc(e.sectionName)}">${BOOKSM}${esc(e.name)}${e.count ? `<small class="entnum">${esc(e.count)}</small>` : ''}${e.x != null && e.y != null ? `<i class="entpin" title="On the map">${PINSVG}</i>` : ''}</button>`
       : `<span class="pinchip miss">unknown entry ${esc(id)}</span>`;
   });
   s = s.replace(STEP_TAG, (_m, t: string) => `<span class="steptag">${t.trim()}</span>`);

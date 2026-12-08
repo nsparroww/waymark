@@ -805,3 +805,9 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 .mnav .btn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mlinks{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14.5px}
 .mlinksbox{padding-block:18px 30px;display:grid;gap:8px;border-top:1px solid var(--line);margin-top:20px}
+/* compendium item on the map, in guides */
+.entpin{display:inline-flex;color:var(--pc);margin-left:1px}
+.entpin svg{width:12px;height:12px}
+.dlgmap{display:grid;gap:4px;margin:8px 0}
+.dlgmap .lmap{height:min(38svh,280px)}
+.dlgmap .linkbtn{justify-self:start;padding-left:0}
