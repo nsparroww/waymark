@@ -16,7 +16,7 @@ import { fromEditable, moveBlock, replaceLines, splitBlocks, toEditable, type Ed
 import { useKeyboard } from '@/lib/useKeyboard';
 import { mediaUrl } from '@/lib/media';
 import { supabaseBrowser } from '@/lib/supabase/client';
-import { addCollectible, addImage, appendLines, editBody, pasteNotes, placeEntry, publishDraft, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
+import { addCollectible, addImage, createEntry, appendLines, editBody, pasteNotes, placeEntry, publishDraft, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
 
 type Mode = 'mission' | 'step' | 'collect' | 'warn' | 'tip' | 'note' | 'photo' | 'paste' | 'map';
 type Undo = { text: string; keys?: string[]; imageKey?: string; label: string };
@@ -64,6 +64,21 @@ export default function PlayClient({
   const [col, setCol] = useState({ section: '', newSection: '', sub: '', location: '', note: '' });
   const [sheetErr, setSheetErr] = useState('');
   const [editMode, setEditMode] = useState(false);
+  const actsRef = useRef<HTMLDivElement>(null);
+  const [actsGone, setActsGone] = useState(false);
+  useEffect(() => {
+    // once the header's Edit button scrolls away, a floating copy stays on screen
+    const el = actsRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setActsGone(!e.isIntersecting && e.boundingClientRect.top < 0));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  const toggleEdit = () => {
+    setEditMode((v) => !v);
+    setOpenBlock(null);
+    setMode(null);
+  };
   const [openBlock, setOpenBlock] = useState<{ i: number; insert?: boolean } | null>(null);
   const [draft, setDraft] = useState<Editable | null>(null);
   const [editingEntry, setEditingEntry] = useState<EditEntry | null>(null);
@@ -259,6 +274,16 @@ export default function PlayClient({
     }
   }
 
+  // a compendium entry made from the step editor; the step links it when saved
+  async function newEntryFor(input: { section: string; name: string; subcategory: string; unverified: boolean }): Promise<NewEntry | string> {
+    const res = await createEntry(guide.id, input);
+    if (res.error || !res.entry) return res.error || 'Could not add it.';
+    if (res.sections?.length) setSections((s) => [...s, ...res.sections!]);
+    setEntries((e) => [...e.filter((x) => x.key !== res.entry!.key), res.entry!]);
+    if (res.entry.sectionId) localStorage.setItem(SEC_KEY, res.entry.sectionId);
+    return res.entry;
+  }
+
   async function deleteBlock() {
     if (!openBlock || openBlock.insert) return;
     const b = blocks[openBlock.i];
@@ -421,17 +446,8 @@ export default function PlayClient({
               ) : null}
             </div>
           </div>
-          <div className="ph-acts">
-            <button
-              type="button"
-              className={'btn' + (editMode ? ' pri' : '')}
-              aria-pressed={editMode}
-              onClick={() => {
-                setEditMode((v) => !v);
-                setOpenBlock(null);
-                setMode(null);
-              }}
-            >
+          <div className="ph-acts" ref={actsRef}>
+            <button type="button" className={'btn' + (editMode ? ' pri' : '')} aria-pressed={editMode} onClick={toggleEdit}>
               {editMode ? 'Done editing' : '✎ Edit'}
             </button>
             <Link className="btn" href={`/guides/${guide.id}`} target="_blank">
@@ -449,6 +465,11 @@ export default function PlayClient({
         </div>
       </header>
 
+      {actsGone ? (
+        <button type="button" className={'btn editfab' + (editMode ? ' pri' : '')} aria-pressed={editMode} onClick={toggleEdit}>
+          {editMode ? 'Done editing' : '✎ Edit'}
+        </button>
+      ) : null}
       <div className="wrap playdoc">
         {editMode ? (
           <div className="blist">
@@ -466,6 +487,10 @@ export default function PlayClient({
                       busy={busy}
                       imageSrc={draft.image && images[draft.image] ? mediaUrl(images[draft.image]) : ''}
                       linked={draft.entries.map((k) => entries.find((x) => x.key === k)).filter((x): x is NewEntry => !!x)}
+                      allEntries={entries}
+                      sections={sections}
+                      onCreateEntry={newEntryFor}
+                      secKey={SEC_KEY}
                       onEditEntry={(e) => setEditingEntry(e)}
                       onSave={saveBlock}
                       onCancel={() => setOpenBlock(null)}
@@ -481,7 +506,20 @@ export default function PlayClient({
                     </button>
                   )}
                   {openBlock?.insert && openBlock.i === i && draft ? (
-                    <BlockEditor draft={draft} setDraft={setDraft} busy={busy} isNew linked={[]} onSave={saveBlock} onCancel={() => setOpenBlock(null)} />
+                    <BlockEditor
+                      draft={draft}
+                      setDraft={setDraft}
+                      busy={busy}
+                      isNew
+                      linked={draft.entries.map((k) => entries.find((x) => x.key === k)).filter((x): x is NewEntry => !!x)}
+                      allEntries={entries}
+                      sections={sections}
+                      onCreateEntry={newEntryFor}
+                      secKey={SEC_KEY}
+                      onEditEntry={(e) => setEditingEntry(e)}
+                      onSave={saveBlock}
+                      onCancel={() => setOpenBlock(null)}
+                    />
                   ) : null}
                 </div>
               );
@@ -747,6 +785,10 @@ function BlockEditor({
   isNew,
   imageSrc,
   linked,
+  allEntries = [],
+  sections = [],
+  onCreateEntry,
+  secKey = '',
   onEditEntry,
   onSave,
   onCancel,
@@ -761,6 +803,11 @@ function BlockEditor({
   isNew?: boolean;
   imageSrc?: string;
   linked: NewEntry[];
+  allEntries?: NewEntry[];
+  sections?: { id: string; name: string }[];
+  onCreateEntry?: (input: { section: string; name: string; subcategory: string; unverified: boolean }) => Promise<NewEntry | string>;
+  /** localStorage key of the last compendium category used */
+  secKey?: string;
   onEditEntry?: (e: NewEntry) => void;
   onSave: () => void;
   onCancel: () => void;
@@ -804,11 +851,27 @@ function BlockEditor({
       {linked.length ? (
         <div className="bedit-ents">
           {linked.map((e) => (
-            <button key={e.key} type="button" className="btn sm" onClick={() => onEditEntry?.(e)}>
-              ◆ Edit compendium entry: {e.name}
-            </button>
+            <span key={e.key} className="bedit-ent">
+              <button type="button" className="btn sm" onClick={() => onEditEntry?.(e)}>
+                ◆ {e.name} · edit
+              </button>
+              <button type="button" className="x" aria-label={`Unlink ${e.name} from this step`} title="Unlink from this step" onClick={() => set({ entries: draft.entries.filter((k) => k !== e.key) })}>
+                ×
+              </button>
+            </span>
           ))}
         </div>
+      ) : null}
+      {draft.kind === 'step' && onCreateEntry ? (
+        <EntryLinker
+          stepText={draft.text}
+          unverified={draft.unverified}
+          sections={sections}
+          entries={allEntries.filter((e) => !draft.entries.includes(e.key))}
+          onCreate={onCreateEntry}
+          secKey={secKey}
+          onLink={(k) => set({ entries: [...draft.entries, k] })}
+        />
       ) : null}
       <div className="bedit-f">
         {onDelete ? (
@@ -840,5 +903,122 @@ function BlockEditor({
         </button>
       ) : null}
     </form>
+  );
+}
+
+/** In the step editor: link this step to a compendium entry, an existing one or a new one. */
+function EntryLinker({
+  stepText,
+  unverified,
+  sections,
+  entries,
+  onCreate,
+  onLink,
+  secKey,
+}: {
+  secKey: string;
+  stepText: string;
+  unverified: boolean;
+  sections: { id: string; name: string }[];
+  entries: NewEntry[];
+  onCreate: (input: { section: string; name: string; subcategory: string; unverified: boolean }) => Promise<NewEntry | string>;
+  onLink: (key: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [section, setSection] = useState('');
+  const [newSection, setNewSection] = useState('');
+  const [sub, setSub] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const secRef = useRef<HTMLSelectElement>(null);
+
+  function start() {
+    setName(stepText.split(/\s+[–—-]\s+/)[0].trim().slice(0, 120));
+    const last = localStorage.getItem(secKey);
+    setSection(sections.some((x) => x.id === last) ? last! : sections[0]?.id || '__new');
+    setErr('');
+    setOpen(true);
+  }
+
+  async function create() {
+    const sec = section === '__new' ? newSection.trim() : section;
+    if (!name.trim()) return setErr('Name the entry.');
+    if (!sec) {
+      setErr(section === '__new' ? 'Type a name for the new category.' : 'Pick a category.');
+      return secRef.current?.focus();
+    }
+    setBusy(true);
+    setErr('');
+    const r = await onCreate({ section: sec, name, subcategory: sub, unverified });
+    setBusy(false);
+    if (typeof r === 'string') return setErr(r);
+    onLink(r.key);
+    setOpen(false);
+    setNewSection('');
+    setSub('');
+  }
+
+  if (!open)
+    return (
+      <button type="button" className="linkbtn" style={{ justifySelf: 'start', paddingLeft: 0 }} onClick={start}>
+        ◆ Add to the compendium
+      </button>
+    );
+  return (
+    <div className="blink">
+      <b className="small">Add to the compendium</b>
+      {err ? (
+        <p className="err danger small" role="alert">
+          {err}
+        </p>
+      ) : null}
+      {entries.length ? (
+        <select
+          value=""
+          onChange={(e) => {
+            if (!e.target.value) return;
+            onLink(e.target.value);
+            setOpen(false);
+          }}
+          aria-label="Link an entry that is already in the compendium"
+        >
+          <option value="">Link one already in the compendium…</option>
+          {sections.map((sec) => {
+            const list = entries.filter((e) => e.sectionId === sec.id);
+            return list.length ? (
+              <optgroup key={sec.id} label={sec.name}>
+                {list.map((e) => (
+                  <option key={e.key} value={e.key}>
+                    {e.name}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null;
+          })}
+        </select>
+      ) : null}
+      <span className="mute small">{entries.length ? 'or make a new one:' : 'New entry:'}</span>
+      <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Hidden package #4" maxLength={120} aria-label="Entry name" />
+      <select ref={secRef} value={section} onChange={(e) => setSection(e.target.value)} aria-label="Compendium category">
+        {sections.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+          </option>
+        ))}
+        <option value="__new">+ New category…</option>
+      </select>
+      {section === '__new' ? <input type="text" value={newSection} onChange={(e) => setNewSection(e.target.value)} placeholder="Category name, e.g. Weapons" maxLength={80} aria-label="New category name" /> : null}
+      <input type="text" value={sub} onChange={(e) => setSub(e.target.value)} placeholder="Sub-category (optional), e.g. Melee" maxLength={60} aria-label="Sub-category" />
+      <div className="bedit-f">
+        <span style={{ flex: 1 }} />
+        <button type="button" className="btn sm" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+        <button type="button" className="btn sm pri" onClick={create} disabled={busy}>
+          {busy ? 'Adding…' : 'Add and link'}
+        </button>
+      </div>
+    </div>
   );
 }

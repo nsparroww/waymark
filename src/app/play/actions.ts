@@ -188,6 +188,23 @@ export async function addCollectible(id: string, input: { section: string; name:
   return { body, added, keys: r.createdKeys, entries: r.newEntries, reused: !r.createdKeys!.length, sections: sec.created ? [{ id: sec.id, name: sec.name }] : [] };
 }
 
+/** Creates (or reuses, same name in the same category) a compendium entry without touching the guide:
+ *  the step editor links it to the step being edited. */
+export async function createEntry(id: string, input: { section: string; name: string; subcategory?: string; location?: string; unverified?: boolean }): Promise<{ entry?: NewEntry; reused?: boolean; sections?: { id: string; name: string }[]; error?: string }> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Draft not found.' };
+  const c: NoteCollectible = { name: String(input.name || '').trim().slice(0, 120), location: String(input.location || '').trim().slice(0, 200), note: '', unverified: !!input.unverified };
+  if (!c.name) return { error: 'Name the compendium entry.' };
+  const sec = await sectionFor(sb, g.game_id, String(input.section || ''));
+  if (typeof sec === 'string') return { error: sec };
+  const r = await addEntries(sb, g.game_id, sec.id, [c], null, String(input.subcategory || '').trim().slice(0, 60));
+  if (r.error) return { error: r.error };
+  revalidatePath(`/games/${g.game_id}/compendium`);
+  return { entry: r.entries![0], reused: !r.createdKeys!.length, sections: sec.created ? [{ id: sec.id, name: sec.name }] : [] };
+}
+
 /** Adds an uploaded screenshot to the guide. */
 export async function addImage(id: string, key: string, path: string, caption: string): Promise<PlayResult & { added?: string }> {
   const { sb, user } = await currentUser();
