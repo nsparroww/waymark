@@ -1,5 +1,6 @@
 'use server';
 // Play mode: a private draft guide that grows a few lines at a time while the author plays.
+import { pingSearch } from '@/lib/indexnow';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -92,6 +93,7 @@ async function saveBody(sb: SupabaseClient, g: Draft, body: string, images = g.i
   const stats = guideStats(doc);
   const { error } = await sb.from('guides').update({ body, images, ...(changed ? { pins } : {}), ...stats }).eq('id', g.id);
   g.pins = pins;
+  if (!error && g.status === 'published') pingSearch([`/guides/${g.id}`, `/games/${g.game_id}`]);
   if (!error && g.session_log) {
     const added = Object.keys(images).filter((k) => !(k in (g.images || {}))).length;
     await logSession(sb, g, stats, added).catch(() => {});
@@ -370,6 +372,7 @@ export async function publishDraft(id: string): Promise<PlayResult> {
   revalidatePath('/');
   revalidatePath(`/games/${g.game_id}`);
   revalidatePath(`/games/${g.game_id}/compendium`);
+  pingSearch([`/guides/${id}`, `/games/${g.game_id}`]);
   return {};
 }
 

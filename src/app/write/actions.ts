@@ -1,4 +1,5 @@
 'use server';
+import { pingSearch } from '@/lib/indexnow';
 import { revalidatePath } from 'next/cache';
 import { currentUser } from '@/lib/supabase/server';
 import { guideStats, slug } from '@/lib/format';
@@ -62,10 +63,12 @@ export async function saveGuide(input: SaveInput): Promise<{ id?: string; error?
     const { error } = await sb.from('guides').update(row).eq('id', input.editId).eq('author_id', user.id);
     if (error) return { error: error.message };
     revalidatePath(`/guides/${input.editId}`);
+    pingSearch([`/guides/${input.editId}`, `/games/${gameId}`]);
     return { id: input.editId };
   }
   const { data, error } = await sb.from('guides').insert(row).select('id').single();
   if (error) return { error: error.message };
   revalidatePath('/');
+  pingSearch([`/guides/${data.id}`, `/games/${gameId}`]);
   return { id: data.id };
 }

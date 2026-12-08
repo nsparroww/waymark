@@ -32,7 +32,7 @@ export async function generateMetadata(props: PageProps<'/guides/[id]'>): Promis
   return {
     title: `${title}: checklist & map`,
     description: (data.summary || `${TYPES[data.type as GuideType]?.label || 'Full'} guide for ${game ? bothNames(game) : 'this game'}, step by step (${facts}). Tick steps as you play and pick up where you left off.`).slice(0, 300),
-    alternates: { canonical: `/guides/${id}` },
+    alternates: { canonical: `/guides/${id}`, types: { 'application/rss+xml': [{ url: `/guides/${id}/feed.xml`, title: `${data.title} · updates` }] } },
     // a "share my progress" link (?p=40&t=12) previews as a progress card
     ...(prog ? { openGraph: { images: [{ url: `/guides/${id}/card?${prog}`, width: 1200, height: 630 }] }, twitter: { card: 'summary_large_image', images: [`/guides/${id}/card?${prog}`] } } : {}),
   };

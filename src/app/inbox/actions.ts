@@ -1,4 +1,5 @@
 'use server';
+import { pingSearch } from '@/lib/indexnow';
 import { revalidatePath } from 'next/cache';
 import { currentUser } from '@/lib/supabase/server';
 import { guideStats, render } from '@/lib/format';
@@ -48,5 +49,6 @@ export async function applySuggestion(id: string): Promise<{ error?: string }> {
   await sb.from('guide_suggestions').update({ status: 'done', resolved_at: new Date().toISOString() }).eq('id', s.id);
   revalidatePath(`/guides/${g.id}`);
   revalidatePath('/inbox');
+  pingSearch([`/guides/${g.id}`]);
   return {};
 }

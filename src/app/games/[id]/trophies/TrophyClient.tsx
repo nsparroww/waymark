@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { toggleEntry, type Link as StepLink } from '@/lib/compendium';
 import type { EntryInfo, Grade } from '@/lib/types';
+import { trophiesChanged } from '@/lib/ping-actions';
 import { GRADES, GRADE_LABEL, localTrophyKey, parseTrophies, trophyKey } from '@/lib/trophies';
 
 type Trophy = EntryInfo & { mine: boolean };
@@ -298,6 +299,7 @@ function AddTrophies({ game, section, taken, onClose, onDone }: { game: { id: st
         const { error } = await sb.from('compendium_entries').insert(rows);
         if (error) throw new Error(error.message);
       }
+      if (rows.length) trophiesChanged(game.id).catch(() => {});
       const skipped = parsed.length - rows.length;
       onDone(`Added ${rows.length} troph${rows.length === 1 ? 'y' : 'ies'}.${skipped ? ` ${skipped} already on the list.` : ''}`);
     } catch (e) {

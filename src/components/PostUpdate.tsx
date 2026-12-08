@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/client';
+import { guideNoted } from '@/lib/ping-actions';
 
 export default function PostUpdate({ guideId, steps, lastTotal, followers }: { guideId: string; steps: number; lastTotal: number | null; followers: number }) {
   const router = useRouter();
@@ -19,6 +20,7 @@ export default function PostUpdate({ guideId, steps, lastTotal, followers }: { g
     const { error } = await supabaseBrowser().from('guide_updates').insert({ guide_id: guideId, note: note.trim().slice(0, 280), step_total: steps });
     setBusy(false);
     if (error) return setErr(/guide_updates|schema cache/.test(error.message) ? 'The site database needs its latest update (migration 1500) first.' : error.message);
+    guideNoted(guideId).catch(() => {});
     setOpen(false);
     setNote('');
     setSent(true);

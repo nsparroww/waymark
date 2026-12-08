@@ -16,6 +16,7 @@ const mono = JetBrains_Mono({ subsets: ['latin'], weight: ['500', '700'], variab
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
+  alternates: { types: { 'application/rss+xml': [{ url: '/feed.xml', title: 'HundroRun: new guides and updates' }] } },
   openGraph: { siteName: 'HundroRun', type: 'website' },
   // opened from the home screen on iPhone: full screen, with the app's name under the icon
   appleWebApp: { capable: true, title: 'HundroRun', statusBarStyle: 'default' },
@@ -108,7 +109,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <b style={{ color: 'var(--ink)' }}>HundroRun</b> · walkthroughs written by players: 100% routes, lore and canon, speedruns.
             </div>
             <div>
-              <Link href="/games">Games</Link> · <Link href="/requests">Game requests</Link> · Covers: publisher box art, via Wikipedia.
+              <Link href="/games">Games</Link> · <Link href="/requests">Game requests</Link> · <a href="/feed.xml">Updates feed (RSS)</a> · Covers: publisher box art, via Wikipedia.
             </div>
             <ThemeSwitch />
           </div>
