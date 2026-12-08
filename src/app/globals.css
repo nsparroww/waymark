@@ -649,7 +649,7 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 .bedit-ent .x{border:0;background:none;font-size:22px;width:36px;height:36px;color:var(--mute)}
 .bedit-ents{display:flex;flex-wrap:wrap;gap:6px}
 .blink{display:grid;gap:8px;border:1px dashed var(--line);border-radius:10px;padding:10px}
-.editfab{position:fixed;top:calc(10px + env(safe-area-inset-top));right:12px;z-index:60;box-shadow:0 4px 16px rgb(0 0 0/.22);animation:fabin .15s ease-out}
+.editfab{position:fixed;top:calc(61px + 8px);right:10px;min-height:38px;padding:0 12px;font-size:14px;z-index:60;box-shadow:0 4px 16px rgb(0 0 0/.22);animation:fabin .15s ease-out}
 @keyframes fabin{from{opacity:0;transform:translateY(-6px)}}
 .kb-open .editfab{display:none}
 /* missable alerts */
