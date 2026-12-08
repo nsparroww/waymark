@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "seed": "tsx scripts/seed.mts",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "seed:sql": "tsx scripts/make-seed-sql.mts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

@@ -41,13 +41,19 @@ Checks: `npm run typecheck`, `npx eslint src scripts`, `npm run build`.
 
 ## Deploy
 
-1. Create a project at supabase.com, then link and push the schema:
-   `npx supabase link --project-ref <ref>` and `npx supabase db push`.
-2. In Supabase → Authentication → URL configuration, set the site URL to your domain and add
-   `https://<domain>/auth/callback` as a redirect URL. Turn on email confirmation.
-3. Deploy the Next.js app (for example on Vercel) with `NEXT_PUBLIC_SUPABASE_URL` and
-   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` set. Keep `SUPABASE_SECRET_KEY` out of the app; it is only
-   for scripts such as `npm run seed`.
+No command line needed: everything is done on the Supabase and Vercel websites.
+
+1. **Supabase** (database, accounts, image storage): create a project at supabase.com. In its
+   **SQL Editor**, paste and run `supabase/migrations/20261208000100_init.sql`, then
+   `supabase/seed.sql` (sample content; safe to re-run).
+2. **Vercel** (hosting): import this GitHub repository and add two environment variables from
+   Supabase → Project Settings → API Keys / Data API: `NEXT_PUBLIC_SUPABASE_URL` and
+   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Deploy.
+3. **Back in Supabase** → Authentication → URL Configuration: set the Site URL to the Vercel address and
+   add `https://<address>/auth/callback` to the redirect URLs.
+
+Keep the secret key (`sb_secret_…`) out of Vercel; it is only for local scripts such as `npm run seed`.
+After changing `supabase/seed/sample-data.json`, regenerate the SQL with `npm run seed:sql`.
 
 ## Layout
 
