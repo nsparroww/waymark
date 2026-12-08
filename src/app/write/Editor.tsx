@@ -356,11 +356,14 @@ export default function Editor({
                 set({ type: t, ...(!d.body.trim() || d.body.trim() === old ? { body: TPL[t] } : {}) });
               }}
             >
-              {Object.entries(TYPES).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v.label}
-                </option>
-              ))}
+              {/* collectibles live in each game's compendium: the type stays only for guides that already use it */}
+              {Object.entries(TYPES)
+                .filter(([k]) => k !== 'collect' || d.type === 'collect')
+                .map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v.label}
+                  </option>
+                ))}
             </select>
           </div>
           <div className="tt">

@@ -75,6 +75,9 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
             <Link className="btn" href={`/write?game=${g.id}`}>
               Write a full guide
             </Link>
+            <Link className="btn" href={`/games/${g.id}/compendium`}>
+              Collectibles &amp; compendium
+            </Link>
             <Link className="btn" href={`/games/${g.id}/map`}>
               Interactive map
             </Link>
@@ -157,7 +160,7 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
       {comp.sections.length ? (
         <section className="wrap sec" style={{ paddingTop: 8 }}>
           <div className="sechead">
-            <h2>Compendium</h2>
+            <h2>Collectibles &amp; compendium</h2>
             <Link className="btn" href={`/games/${g.id}/compendium`}>
               Open compendium{user ? ` · ${comp.collected.length}/${total}` : ''}
             </Link>
@@ -182,8 +185,8 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
         <section className="wrap" style={{ paddingBottom: 8 }}>
           <div className="cstrip">
             <div>
-              <h2>Compendium</h2>
-              <p className="mute">No compendium yet. Start one for animals, birds, weapons, outfits or anything players collect. Guides can then fill it in as readers tick steps.</p>
+              <h2>Collectibles &amp; compendium</h2>
+              <p className="mute">No compendium yet. It is the checklist for everything there is to collect: hidden packages, weapons, vehicles, outfits, animals. Guides can then fill it in as readers tick steps.</p>
             </div>
             <Link className="btn" href={`/games/${g.id}/compendium`}>
               Start a compendium
@@ -220,7 +223,6 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
                 [
                   ['complete', '100% walkthrough'],
                   ['story', 'Story only'],
-                  ['collect', 'Collectibles'],
                   ['speedrun', 'Speedrun'],
                   ['lore', 'Lore'],
                 ] as const
