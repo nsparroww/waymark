@@ -536,7 +536,7 @@ export default function PlayClient({
                         </option>
                       ))}
                     </select>
-                    <div className="mute small">{placeKey ? 'Now tap its spot on the map.' : `${pins.length} of ${entries.length} entries are on the map. Pinch or use + to zoom.`}</div>
+                    <div className="mute small">{placeKey ? 'Now tap its spot on the map, or an existing pin to share its spot.' : `${pins.length} of ${entries.length} entries are on the map. Pinch or use + to zoom.`}</div>
                     <Link className="linkbtn" style={{ justifySelf: 'start', paddingLeft: 0 }} href={`/games/${game.id}/map`} target="_blank">
                       Open the full-screen map
                     </Link>
@@ -682,7 +682,10 @@ export default function PlayClient({
       {picking && gmap ? (
         <div className="mappick" role="dialog" aria-label="Place on the map">
           <div className="mappick-h">
-            <b>{pickSpot ? 'Placed. Tap again to move it.' : `Tap where ${text.trim() || 'it'} is`}</b>
+            <b>
+              {pickSpot ? 'Placed. Tap again to move it.' : `Tap where ${text.trim() || 'it'} is`}
+              <small className="mappick-tip">Tap an existing pin to put it in the same spot.</small>
+            </b>
             <button type="button" className="x" onClick={() => setPicking(false)} aria-label="Cancel">
               ×
             </button>

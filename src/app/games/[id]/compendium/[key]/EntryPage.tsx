@@ -175,6 +175,7 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
         <PlacePin
           map={gameMap}
           name={e.name}
+          pins={data.sections.flatMap((s) => s.entries.filter((x) => x.x != null && x.y != null && x.key !== e.key).map((x) => ({ id: x.key, x: x.x!, y: x.y!, label: x.name, color: s.color, group: s.name })))}
           onClose={() => setPlacing(false)}
           onPick={async (s) => {
             const err = await savePin(e.id, s);
@@ -192,6 +193,7 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
           subcats={subcats}
           deleteNote="Guide steps that link to it will show it as an unknown entry."
           map={gameMap}
+          pins={data.sections.flatMap((s) => s.entries.filter((x) => x.x != null && x.y != null).map((x) => ({ id: x.key, x: x.x!, y: x.y!, label: x.name, color: s.color, group: s.name })))}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);

@@ -45,8 +45,8 @@ function space(map: GameMap) {
   return { W: 2048, H: Math.round((2048 * map.height) / 1000), z: 3, tiled: false };
 }
 
-const pinHtml = (color: string, found: boolean) =>
-  `<span class="lpin${found ? ' found' : ''}" style="--c:${esc(color)}"><svg viewBox="-13 -38 26 39" width="22" height="33" aria-hidden="true"><path d="M0 0C-6-9-12-15-12-23a12 12 0 1 1 24 0C12-15 6-9 0 0Z" fill="var(--c)" stroke="#fff" stroke-width="2"/><circle cy="-23" r="5" fill="#fff"/><path class="tick" d="M-5-23l3.5 3.5L5-27" fill="none" stroke="var(--c)" stroke-width="3" stroke-linecap="round"/></svg></span>`;
+const pinHtml = (color: string, found: boolean, n = 1) =>
+  `<span class="lpin${found ? ' found' : ''}" style="--c:${esc(color)}">${n > 1 ? `<i class="lpin-n">${n}</i>` : ''}<svg viewBox="-13 -38 26 39" width="22" height="33" aria-hidden="true"><path d="M0 0C-6-9-12-15-12-23a12 12 0 1 1 24 0C12-15 6-9 0 0Z" fill="var(--c)" stroke="#fff" stroke-width="2"/><circle cy="-23" r="5" fill="#fff"/><path class="tick" d="M-5-23l3.5 3.5L5-27" fill="none" stroke="var(--c)" stroke-width="3" stroke-linecap="round"/></svg></span>`;
 
 /** Paints the area around the map in the colour of the image's bottom-left corner (usually sea),
  *  so a map that does not fill the screen blends in instead of sitting on a dark frame. */
@@ -129,7 +129,17 @@ export default function MapView({ map, pins, onPlace, placed, isFound, toggleFou
       });
       s.L = L;
       s.m = m;
-      s.cluster = L.markerClusterGroup({ maxClusterRadius: 44, showCoverageOnHover: false, disableClusteringAtZoom: z, spiderfyOnMaxZoom: true }).addTo(m);
+      s.cluster = L.markerClusterGroup({
+        maxClusterRadius: 44,
+        showCoverageOnHover: false,
+        disableClusteringAtZoom: z,
+        spiderfyOnMaxZoom: true,
+        // count items, not markers: one marker can hold several items pinned on the same spot
+        iconCreateFunction: (c: { getAllChildMarkers: () => Leaflet.Marker[] }) => {
+          const n = c.getAllChildMarkers().reduce((t, mk) => t + ((mk.options as { n?: number }).n || 1), 0);
+          return L.divIcon({ html: `<div><span>${n}</span></div>`, className: 'marker-cluster', iconSize: L.point(40, 40) });
+        },
+      }).addTo(m);
       // a container that changes size (bottom sheets, full screen) needs a re-measure
       s.ro = new ResizeObserver(() => m.invalidateSize());
       s.ro.observe(el.current);
@@ -156,25 +166,47 @@ export default function MapView({ map, pins, onPlace, placed, isFound, toggleFou
         const { W, H, z } = space(map);
         cluster.clearLayers();
         st.current.markers.clear();
+        // items pinned on exactly the same spot share one marker, with a count and a list in its popup
+        const spots = new Map<string, MapPin[]>();
         for (const p of JSON.parse(pinKey) as MapPin[]) {
+          const k = `${p.x.toFixed(5)},${p.y.toFixed(5)}`;
+          spots.set(k, [...(spots.get(k) || []), p]);
+        }
+        for (const group of spots.values()) {
+          const p = group[0];
+          const n = group.length;
+          const allFound = group.every((g) => cb.current.isFound?.(g.id));
           const mk = L.marker(m.unproject([p.x * W, p.y * H], z), {
-            icon: L.divIcon({ className: 'lpin-wrap', html: pinHtml(p.color || '#0f8a8a', !!cb.current.isFound?.(p.id)), iconSize: [22, 33], iconAnchor: [11, 33], popupAnchor: [0, -29] }),
-            title: p.label,
-          });
+            icon: L.divIcon({ className: 'lpin-wrap', html: pinHtml(p.color || '#0f8a8a', allFound, n), iconSize: [22, 33], iconAnchor: [11, 33], popupAnchor: [0, -29] }),
+            title: n > 1 ? `${n} here: ${group.map((g) => g.label).join(', ')}` : p.label,
+            n,
+          } as Leaflet.MarkerOptions);
+          const item = (g: MapPin) => {
+            const f = !!cb.current.isFound?.(g.id);
+            const img = n === 1 && g.image ? mediaUrl(g.image) : '';
+            return `<div class="lpop-i" data-id="${esc(g.id)}">${img ? `<img class="lpop-img" src="${esc(img)}" alt="">` : ''}${g.group ? `<div class="lpop-g" style="--c:${esc(g.color || '#0f8a8a')}">${esc(g.group)}</div>` : ''}<b>${esc(g.label)}</b>${g.note ? `<p>${esc(g.note)}</p>` : ''}<div class="lpop-a">${cb.current.toggleFound ? `<button type="button" class="btn sm ${f ? '' : 'pri'}">${f ? 'Found · undo' : 'Mark found'}</button>` : ''}${g.href ? `<a class="btn sm" href="${esc(g.href)}">Details</a>` : ''}</div></div>`;
+          };
           mk.bindPopup(() => {
             const div = document.createElement('div');
-            div.className = 'lpop';
-            const f = !!cb.current.isFound?.(p.id);
-            const img = p.image ? mediaUrl(p.image) : '';
-            div.innerHTML = `${img ? `<img class="lpop-img" src="${esc(img)}" alt="">` : ''}${p.group ? `<div class="lpop-g" style="--c:${esc(p.color || '#0f8a8a')}">${esc(p.group)}</div>` : ''}<b>${esc(p.label)}</b>${p.note ? `<p>${esc(p.note)}</p>` : ''}<div class="lpop-a">${cb.current.toggleFound ? `<button type="button" class="btn sm ${f ? '' : 'pri'}">${f ? 'Found · undo' : 'Mark found'}</button>` : ''}${p.href ? `<a class="btn sm" href="${esc(p.href)}">Details</a>` : ''}</div>`;
-            div.querySelector('button')?.addEventListener('click', () => {
-              cb.current.toggleFound?.(p.id);
-              mk.closePopup();
-            });
+            div.className = 'lpop' + (n > 1 ? ' lpop-many' : '');
+            div.innerHTML = (n > 1 ? `<div class="lpop-h">${n} in this spot</div>` : '') + group.map(item).join('');
+            div.querySelectorAll<HTMLElement>('.lpop-i').forEach((row) =>
+              row.querySelector('button')?.addEventListener('click', () => {
+                cb.current.toggleFound?.(row.dataset.id!);
+                mk.closePopup();
+              }),
+            );
             return div;
           });
+          // while placing, tapping a pin puts the new item on exactly the same spot instead of opening it
+          const openPopup = (mk as unknown as { _openPopup: Leaflet.LeafletEventHandlerFn })._openPopup;
+          mk.off('click', openPopup);
+          mk.on('click', (e) => {
+            if (cb.current.onPlace) cb.current.onPlace(p.x, p.y);
+            else openPopup.call(mk, e);
+          });
           cluster.addLayer(mk);
-          st.current.markers.set(p.id, mk);
+          for (const g of group) st.current.markers.set(g.id, mk);
         }
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pins are compared by value; isFound changes when found state does

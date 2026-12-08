@@ -20,7 +20,10 @@ export default function PlacePin({ map, name, start, pins = [], onPick, onClose 
   return (
     <div className="mappick" role="dialog" aria-label={`Place ${name} on the map`}>
       <div className="mappick-h">
-        <b>{spot ? 'Placed. Tap again to move it.' : `Tap where ${name || 'it'} is`}</b>
+        <b>
+          {spot ? 'Placed. Tap again to move it.' : `Tap where ${name || 'it'} is`}
+          <small className="mappick-tip">Tap an existing pin to put it in the same spot.</small>
+        </b>
         <button type="button" className="x" onClick={onClose} aria-label="Cancel">
           ×
         </button>
