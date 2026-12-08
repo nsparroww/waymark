@@ -1,66 +1,179 @@
 'use client';
-// A game map with pins, built on the shared map code (pan, pinch, zoom).
-// With `onPlace`, tapping the map drops a "new" pin there and reports the spot, without resetting the zoom.
+// Game map built on Leaflet: deep zoom over image tiles (or a single image), coloured pins,
+// clustering when zoomed out, popups with "mark found", and tap-to-place.
+// Positions are stored as 0–1 fractions of the map's width and height, so they survive a map upgrade.
+import 'leaflet/dist/leaflet.css';
+import 'leaflet.markercluster/dist/MarkerCluster.css';
 import { useEffect, useRef } from 'react';
-import { mountMap } from '@/lib/map-dom';
-import { pinG } from '@/lib/art';
-import type { Pin } from '@/lib/types';
+import type * as Leaflet from 'leaflet';
+import { esc } from '@/lib/format';
+import { mediaUrl } from '@/lib/media';
 
-export type GameMap = { src: string; height: number };
+export type GameMap = { src: string; height: number; tiles?: string | null; width?: number | null; heightPx?: number | null; maxZoom?: number | null };
+export type MapPin = { id: string; x: number; y: number; label: string; note?: string; color?: string; group?: string };
 
-export default function MapView({
-  map,
-  pins,
-  onPlace,
-  placed,
-  isFound,
-  toggleFound,
-  filters = false,
-}: {
+type Props = {
   map: GameMap;
-  pins: Pin[];
+  pins: MapPin[];
   onPlace?: (x: number, y: number) => void;
   placed?: { x: number; y: number } | null;
   isFound?: (id: string) => boolean;
   toggleFound?: (id: string) => void;
-  filters?: boolean;
-}) {
+  /** pin to open and centre on */
+  focus?: string | null;
+  className?: string;
+};
+
+type LWithCluster = typeof Leaflet & { markerClusterGroup: (o?: object) => Leaflet.LayerGroup };
+let loading: Promise<LWithCluster> | null = null;
+function loadLeaflet() {
+  // markercluster attaches itself to a global L, so Leaflet is put on window first
+  loading ||= import('leaflet').then(async (m) => {
+    const L = (m.default || m) as LWithCluster;
+    (window as unknown as { L: typeof Leaflet }).L = L;
+    await import('leaflet.markercluster');
+    return L;
+  });
+  return loading;
+}
+
+/** The map's pixel space at its deepest zoom: real tiles, or a virtual size for a single image. */
+function space(map: GameMap) {
+  if (map.tiles && map.width && map.heightPx && map.maxZoom != null) return { W: map.width, H: map.heightPx, z: map.maxZoom, tiled: true };
+  return { W: 2048, H: Math.round((2048 * map.height) / 1000), z: 3, tiled: false };
+}
+
+const pinHtml = (color: string, found: boolean) =>
+  `<span class="lpin${found ? ' found' : ''}" style="--c:${esc(color)}"><svg viewBox="-13 -38 26 39" width="26" height="39" aria-hidden="true"><path d="M0 0C-6-9-12-15-12-23a12 12 0 1 1 24 0C12-15 6-9 0 0Z" fill="var(--c)" stroke="#fff" stroke-width="2"/><circle cy="-23" r="5" fill="#fff"/><path class="tick" d="M-5-23l3.5 3.5L5-27" fill="none" stroke="var(--c)" stroke-width="3" stroke-linecap="round"/></svg></span>`;
+
+type State = { L?: LWithCluster; m?: Leaflet.Map; cluster?: Leaflet.LayerGroup; placed?: Leaflet.Marker; ro?: ResizeObserver; markers: Map<string, Leaflet.Marker> };
+
+export default function MapView({ map, pins, onPlace, placed, isFound, toggleFound, focus, className = '' }: Props) {
   const el = useRef<HTMLDivElement>(null);
+  const st = useRef<State>({ markers: new Map() });
   const cb = useRef({ onPlace, isFound, toggleFound });
   useEffect(() => {
     cb.current = { onPlace, isFound, toggleFound };
   });
-  const pinKey = JSON.stringify(pins);
+  const sp = space(map);
+  const mapKey = `${map.src}|${map.tiles}|${sp.W}|${sp.H}|${sp.z}`;
 
-  useEffect(() => {
-    if (!el.current) return;
-    const api = mountMap(
-      el.current,
-      { map: { kind: 'image', src: map.src, height: map.height }, pins: JSON.parse(pinKey) as Pin[] },
-      {
-        filters,
-        info: true,
-        // always wired, so a handler that is added later (e.g. after picking what to place) still gets taps
-        onPlace: (x, y) => cb.current.onPlace?.(x, y),
-        isFound: cb.current.isFound ? (id) => !!cb.current.isFound?.(id) : undefined,
-        toggleFound: cb.current.toggleFound ? (id) => cb.current.toggleFound?.(id) : undefined,
-      },
-    );
-    return () => api.destroy();
-  }, [map.src, map.height, pinKey, filters]);
-
-  // The pin being placed is drawn straight into the map, so placing never resets the zoom.
-  useEffect(() => {
-    const g = el.current?.querySelector('g.pins');
-    if (!g) return;
-    g.querySelector('[data-id="__new"]')?.remove();
-    const svg = el.current!.querySelector('svg')!;
-    if (placed) {
-      const vb = svg.viewBox.baseVal;
-      const k = Math.max(vb.width / (svg.clientWidth || 1), vb.height / (svg.clientHeight || 1));
-      g.insertAdjacentHTML('beforeend', pinG({ id: '__new', x: placed.x, y: placed.y, cat: 'boss' }, map.height, k));
+  // Runs `draw` now if the map exists, otherwise as soon as it is ready.
+  const whenReady = (draw: () => void) => {
+    if (st.current.m) {
+      draw();
+      return;
     }
-  }, [placed, map.height, pinKey]);
+    const node = el.current;
+    node?.addEventListener('wm-map-ready', draw, { once: true });
+    return () => node?.removeEventListener('wm-map-ready', draw);
+  };
 
-  return <div ref={el} className="mapview" />;
+  // create the map once per map image
+  useEffect(() => {
+    let dead = false;
+    const s = st.current;
+    loadLeaflet().then((L) => {
+      if (dead || !el.current) return;
+      const { W, H, z, tiled } = space(map);
+      const m = L.map(el.current, { crs: L.CRS.Simple, minZoom: -6, maxZoom: z + 2, zoomSnap: 0.25, zoomControl: true, attributionControl: false, maxBoundsViscosity: 0.8 });
+      const bounds = L.latLngBounds(m.unproject([0, H], z), m.unproject([W, 0], z));
+      if (tiled) {
+        const url = mediaUrl(`${map.tiles}/0/0/0.jpg`).replace(/\/0\/0\/0\.jpg$/, '/{z}/{x}/{y}.jpg');
+        L.tileLayer(url, { tileSize: 256, minZoom: -6, maxZoom: z + 2, maxNativeZoom: z, minNativeZoom: 0, noWrap: true, bounds }).addTo(m);
+      } else L.imageOverlay(mediaUrl(map.src), bounds).addTo(m);
+      m.fitBounds(bounds);
+      m.setMinZoom(m.getZoom() - 0.5);
+      m.setMaxBounds(bounds.pad(0.15));
+      m.on('click', (e: Leaflet.LeafletMouseEvent) => {
+        if (!cb.current.onPlace) return;
+        const p = m.project(e.latlng, z);
+        const x = p.x / W,
+          y = p.y / H;
+        if (x >= 0 && x <= 1 && y >= 0 && y <= 1) cb.current.onPlace(x, y);
+      });
+      s.L = L;
+      s.m = m;
+      s.cluster = L.markerClusterGroup({ maxClusterRadius: 44, showCoverageOnHover: false, disableClusteringAtZoom: z, spiderfyOnMaxZoom: true }).addTo(m);
+      // a container that changes size (bottom sheets, full screen) needs a re-measure
+      s.ro = new ResizeObserver(() => m.invalidateSize());
+      s.ro.observe(el.current);
+      el.current.dispatchEvent(new Event('wm-map-ready'));
+    });
+    return () => {
+      dead = true;
+      s.ro?.disconnect();
+      s.m?.remove();
+      s.m = s.cluster = s.placed = undefined;
+      s.markers.clear();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rebuilt only when the map image itself changes
+  }, [mapKey]);
+
+  // pins: redrawn in place, so zoom and position are kept
+  const pinKey = JSON.stringify(pins);
+  useEffect(
+    () =>
+      whenReady(() => {
+        const { L, m, cluster } = st.current;
+        if (!L || !m || !cluster) return;
+        const { W, H, z } = space(map);
+        cluster.clearLayers();
+        st.current.markers.clear();
+        for (const p of JSON.parse(pinKey) as MapPin[]) {
+          const mk = L.marker(m.unproject([p.x * W, p.y * H], z), {
+            icon: L.divIcon({ className: 'lpin-wrap', html: pinHtml(p.color || '#0f8a8a', !!cb.current.isFound?.(p.id)), iconSize: [26, 39], iconAnchor: [13, 39], popupAnchor: [0, -34] }),
+            title: p.label,
+          });
+          mk.bindPopup(() => {
+            const div = document.createElement('div');
+            div.className = 'lpop';
+            const f = !!cb.current.isFound?.(p.id);
+            div.innerHTML = `${p.group ? `<div class="lpop-g" style="--c:${esc(p.color || '#0f8a8a')}">${esc(p.group)}</div>` : ''}<b>${esc(p.label)}</b>${p.note ? `<p>${esc(p.note)}</p>` : ''}${cb.current.toggleFound ? `<button type="button" class="btn sm ${f ? '' : 'pri'}">${f ? 'Found · undo' : 'Mark found'}</button>` : ''}`;
+            div.querySelector('button')?.addEventListener('click', () => {
+              cb.current.toggleFound?.(p.id);
+              mk.closePopup();
+            });
+            return div;
+          });
+          cluster.addLayer(mk);
+          st.current.markers.set(p.id, mk);
+        }
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pins are compared by value; isFound changes when found state does
+    [pinKey, mapKey, isFound],
+  );
+
+  // the pin being placed
+  useEffect(
+    () =>
+      whenReady(() => {
+        const { L, m } = st.current;
+        if (!L || !m) return;
+        st.current.placed?.remove();
+        st.current.placed = undefined;
+        if (!placed) return;
+        const { W, H, z } = space(map);
+        st.current.placed = L.marker(m.unproject([placed.x * W, placed.y * H], z), {
+          icon: L.divIcon({ className: 'lpin-wrap new', html: pinHtml('#c53030', false), iconSize: [26, 39], iconAnchor: [13, 39] }),
+          interactive: false,
+          zIndexOffset: 1000,
+        }).addTo(m);
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- placement compared by value
+    [placed?.x, placed?.y, mapKey],
+  );
+
+  // open one pin
+  useEffect(() => {
+    if (!focus) return;
+    const t = setTimeout(() => {
+      const mk = st.current.markers.get(focus);
+      const c = st.current.cluster as unknown as { zoomToShowLayer?: (l: Leaflet.Layer, cb: () => void) => void } | undefined;
+      if (mk && c?.zoomToShowLayer) c.zoomToShowLayer(mk, () => mk.openPopup());
+    }, 80);
+    return () => clearTimeout(t);
+  }, [focus, pinKey]);
+
+  return <div ref={el} className={'lmap ' + className} />;
 }

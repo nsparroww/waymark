@@ -255,18 +255,39 @@ const cleanSpot = (x: unknown, y: unknown) => {
   return x == null || y == null || !isFinite(nx) || !isFinite(ny) ? null : { x: Math.min(1, Math.max(0, nx)), y: Math.min(1, Math.max(0, ny)) };
 };
 
-/** Gives a game its shared map (an image the user just uploaded), or replaces the one they uploaded before. */
-export async function setGameMap(gameId: string, path: string, w: number, h: number): Promise<{ map?: { src: string; height: number }; error?: string }> {
+export type MapInfo = { src: string; height: number; tiles: string | null; width: number | null; heightPx: number | null; maxZoom: number | null };
+
+/** Gives a game its shared map (an image the user just uploaded, optionally cut into tiles), or replaces the one they uploaded before. */
+export async function setGameMap(
+  gameId: string,
+  path: string,
+  w: number,
+  h: number,
+  tiled?: { tiles: string; maxZoom: number } | null,
+): Promise<{ map?: MapInfo; error?: string }> {
   const { sb, user } = await currentUser();
   if (!user) return { error: 'Your session ended. Sign in again.' };
-  if (!path.startsWith(user.id + '/') || path.length > 200 || !(w > 0 && h > 0)) return { error: 'Bad image.' };
+  const own = (p: string) => p.startsWith(user.id + '/') && p.length <= 200 && !p.includes('..');
+  if (!own(path) || !(w > 0 && h > 0)) return { error: 'Bad image.' };
+  if (tiled && (!own(tiled.tiles) || !(tiled.maxZoom >= 0 && tiled.maxZoom <= 9))) return { error: 'Bad map tiles.' };
   const height = Math.round(Math.min(4000, Math.max(100, (1000 * h) / w)));
   const { data: cur } = await sb.from('game_maps').select('created_by').eq('game_id', gameId).maybeSingle();
-  const row = { game_id: gameId, src: path, height, created_by: cur ? cur.created_by : user.id, updated_at: new Date().toISOString() };
+  const row = {
+    game_id: gameId,
+    src: path,
+    height,
+    tiles: tiled?.tiles ?? null,
+    width: tiled ? Math.round(w) : null,
+    height_px: tiled ? Math.round(h) : null,
+    max_zoom: tiled?.maxZoom ?? null,
+    created_by: cur ? cur.created_by : user.id,
+    updated_at: new Date().toISOString(),
+  };
   const { error } = cur ? await sb.from('game_maps').update(row).eq('game_id', gameId).select('game_id').single() : await sb.from('game_maps').insert(row);
   if (error) return { error: cur ? 'Someone else set this map. Ask them or an admin to change it.' : error.message };
   revalidatePath(`/games/${gameId}/compendium`);
-  return { map: { src: path, height } };
+  revalidatePath(`/games/${gameId}/map`);
+  return { map: { src: path, height, tiles: row.tiles, width: row.width, heightPx: row.height_px, maxZoom: row.max_zoom } };
 }
 
 /** Puts a compendium entry on the map (anyone, while it has no position), or moves / clears it (its author only). */

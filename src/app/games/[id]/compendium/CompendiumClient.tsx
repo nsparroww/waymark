@@ -20,7 +20,7 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
   const col = data.sections.find((s) => s.id === sec);
   const [showMap, setShowMap] = useState(true);
   const mapPins = useMemo(
-    () => (col?.entries || []).filter((e) => e.x != null && e.y != null).map((e) => ({ id: e.key, x: e.x!, y: e.y!, cat: 'collect', label: e.name, note: e.location })),
+    () => (col?.entries || []).filter((e) => e.x != null && e.y != null).map((e) => ({ id: e.key, x: e.x!, y: e.y!, label: e.name, note: e.location, color: col!.color, group: col!.name })),
     [col],
   );
   const login = `/login?next=${encodeURIComponent(`/games/${game.id}/compendium`)}`;
@@ -127,6 +127,9 @@ export default function CompendiumClient({ game, data, signedIn, initialSection,
                 <b>
                   {mapPins.length} of {col?.entries.length} on the map
                 </b>
+                <Link className="linkbtn" href={`/games/${game.id}/map?section=${col?.id}`}>
+                  Full-screen map
+                </Link>
                 <button type="button" className="linkbtn" onClick={() => setShowMap((v) => !v)}>
                   {showMap ? 'Hide map' : 'Show map'}
                 </button>

@@ -69,6 +69,9 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
             <Link className="btn" href={`/write?game=${g.id}`}>
               Write a full guide
             </Link>
+            <Link className="btn" href={`/games/${g.id}/map`}>
+              Interactive map
+            </Link>
           </div>
         </div>
       </section>

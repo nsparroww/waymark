@@ -7,6 +7,7 @@ import { Cover } from '@/components/bits';
 import { COMP_COLORS, render } from '@/lib/format';
 import { parseNotes } from '@/lib/shorthand';
 import { uniqueId, uploadImage } from '@/lib/upload';
+import { tileAndUpload } from '@/lib/tiler';
 import type { EntryInfo, Game } from '@/lib/types';
 import MapView, { type GameMap } from '@/components/MapView';
 import { addCollectible, addImage, appendLines, pasteNotes, placeEntry, publishDraft, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
@@ -61,6 +62,7 @@ export default function PlayClient({
   const [picking, setPicking] = useState(false);
   const [pickSpot, setPickSpot] = useState<{ x: number; y: number } | null>(null);
   const [placeKey, setPlaceKey] = useState('');
+  const [tileProg, setTileProg] = useState<{ done: number; total: number; stage: string } | null>(null);
   const mapFileRef = useRef<HTMLInputElement>(null);
   const [toastMsg, setToastMsg] = useState('');
   const toastT = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -91,7 +93,10 @@ export default function PlayClient({
     }
     return m;
   }, [sections, entries]);
-  const pins = useMemo(() => entries.filter((e) => e.x != null && e.y != null).map((e) => ({ id: e.key, x: e.x!, y: e.y!, cat: 'collect', label: e.name, note: e.location })), [entries]);
+  const pins = useMemo(() => {
+    const color = new Map(sections.map((s, i) => [s.id, { name: s.name, color: COMP_COLORS[i % COMP_COLORS.length] }]));
+    return entries.filter((e) => e.x != null && e.y != null).map((e) => ({ id: e.key, x: e.x!, y: e.y!, label: e.name, note: e.location, color: color.get(e.sectionId)?.color, group: color.get(e.sectionId)?.name }));
+  }, [entries, sections]);
   const unplaced = entries.filter((e) => e.x == null);
   const r = useMemo(() => render({ id: guide.id, game_id: guide.gameId, title, body, pins: [], images, map: null }, entryMap), [guide.id, guide.gameId, title, body, images, entryMap]);
   const missables = (body.match(/^:::warn/gm) || []).length;
@@ -199,22 +204,35 @@ export default function PlayClient({
     if (fileRef.current) fileRef.current.value = '';
   }
 
+  /** Small images become a single map image; big ones (4,000 px and up) are cut into zoom tiles first. */
   async function onMapFile(files: FileList | null) {
     const f = files?.[0];
+    if (mapFileRef.current) mapFileRef.current.value = '';
     if (!f || !f.type.startsWith('image/')) return;
     try {
-      toast('Uploading the map…');
-      const { path, w, h } = await uploadImage(userId, f, 3200);
-      const res = await setGameMap(game.id, path, w, h);
+      const probe = await createImageBitmap(f);
+      const big = Math.max(probe.width, probe.height) >= 4000;
+      probe.close();
+      let res;
+      if (big) {
+        setTileProg({ done: 0, total: 1, stage: 'Reading the image' });
+        const t = await tileAndUpload(userId, game.id, f, (done, total, stage) => setTileProg({ done, total, stage }));
+        res = await setGameMap(game.id, t.preview, t.width, t.height, { tiles: t.tiles, maxZoom: t.maxZoom });
+      } else {
+        toast('Uploading the map…');
+        const { path, w, h } = await uploadImage(userId, f, 3200);
+        res = await setGameMap(game.id, path, w, h);
+      }
       if (res.error) toast(res.error);
       else {
-        setGmap({ ...res.map!, mine: true });
-        toast('Map saved. Tap a spot to place things on it.');
+        setGmap({ ...res.map!, heightPx: res.map!.heightPx, mine: true });
+        toast(big ? 'High-detail map saved.' : 'Map saved. Tap a spot to place things on it.');
       }
     } catch (e) {
       toast((e as Error).message);
+    } finally {
+      setTileProg(null);
     }
-    if (mapFileRef.current) mapFileRef.current.value = '';
   }
 
   async function placeExisting(x: number, y: number) {
@@ -342,6 +360,15 @@ export default function PlayClient({
                 ×
               </button>
             </div>
+            {tileProg ? (
+              <div className="tileprog" role="status">
+                <b>{tileProg.stage}…</b> {tileProg.total > 1 ? `${tileProg.done} of ${tileProg.total} tiles` : ''}
+                <div className="bar">
+                  <b style={{ width: `${Math.round((tileProg.done / Math.max(1, tileProg.total)) * 100)}%` }} />
+                </div>
+                <span className="mute small">Keep this page open until it finishes.</span>
+              </div>
+            ) : null}
             {mode === 'map' ? (
               gmap ? (
                 <div className="mapsheet">
@@ -356,9 +383,12 @@ export default function PlayClient({
                       ))}
                     </select>
                     <div className="mute small">{placeKey ? 'Now tap its spot on the map.' : `${pins.length} of ${entries.length} entries are on the map. Pinch or use + to zoom.`}</div>
+                    <Link className="linkbtn" style={{ justifySelf: 'start', paddingLeft: 0 }} href={`/games/${game.id}/map`} target="_blank">
+                      Open the full-screen map
+                    </Link>
                     {gmap.mine ? (
-                      <button type="button" className="linkbtn" style={{ justifySelf: 'start', paddingLeft: 0 }} onClick={() => mapFileRef.current?.click()}>
-                        Replace the map image
+                      <button type="button" className="linkbtn" style={{ justifySelf: 'start', paddingLeft: 0 }} onClick={() => mapFileRef.current?.click()} disabled={!!tileProg}>
+                        {gmap.tiles ? 'Replace the map image' : 'Replace with a high-detail map (4,000 px or wider)'}
                       </button>
                     ) : null}
                   </div>
@@ -366,10 +396,10 @@ export default function PlayClient({
               ) : (
                 <div className="mapempty">
                   <p>
-                    <b>{game.name} has no map yet.</b> Upload one image of the whole map once: a screenshot of the in-game pause-menu map, zoomed out (or a few stitched together). Then every
-                    compendium entry can be pinned on it.
+                    <b>{game.name} has no map yet.</b> Upload one image of the whole map once: a screenshot of the in-game pause-menu map, or a big image stitched from many zoomed-in
+                    screenshots. Images 4,000 px or wider are cut into zoom tiles so they stay sharp up close (best done on a computer). Then every compendium entry can be pinned on it.
                   </p>
-                  <button type="button" className="btn pri" onClick={() => mapFileRef.current?.click()}>
+                  <button type="button" className="btn pri" onClick={() => mapFileRef.current?.click()} disabled={!!tileProg}>
                     Upload the map image
                   </button>
                 </div>

@@ -16,7 +16,7 @@ export default async function PlayPage(props: PageProps<'/play/[id]'>) {
     sb.from('games').select('id,name,art,cover_url').eq('id', g.game_id).single(),
     sb.from('compendium_sections').select('id,name').eq('game_id', g.game_id).order('position').order('created_at'),
     sb.from('compendium_entries').select('*').eq('game_id', g.game_id),
-    sb.from('game_maps').select('src,height,created_by').eq('game_id', g.game_id).maybeSingle(),
+    sb.from('game_maps').select('*').eq('game_id', g.game_id).maybeSingle(),
   ]);
   return (
     <PlayClient
@@ -25,7 +25,7 @@ export default async function PlayPage(props: PageProps<'/play/[id]'>) {
       game={game!}
       sections={secs || []}
       entries={(ents || []).map((e) => ({ id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: e.section_id, unverified: !!e.unverified, x: e.map_x ?? null, y: e.map_y ?? null }))}
-      gameMap={gmap ? { src: gmap.src, height: gmap.height, mine: gmap.created_by === user.id } : null}
+      gameMap={gmap ? { src: gmap.src, height: gmap.height, tiles: gmap.tiles ?? null, width: gmap.width ?? null, heightPx: gmap.height_px ?? null, maxZoom: gmap.max_zoom ?? null, mine: gmap.created_by === user.id } : null}
     />
   );
 }

@@ -13,7 +13,7 @@ export default async function CompendiumPage(props: PageProps<'/games/[id]/compe
   const { sb, user } = await currentUser();
   const { data: game } = await sb.from('games').select('id,name').eq('id', id).maybeSingle();
   if (!game) notFound();
-  const [comp, { data: gmap }] = await Promise.all([loadCompendium(sb, id, user?.id), sb.from('game_maps').select('src,height').eq('game_id', id).maybeSingle()]);
+  const [comp, { data: gmap }] = await Promise.all([loadCompendium(sb, id, user?.id), sb.from('game_maps').select('*').eq('game_id', id).maybeSingle()]);
   const total = Object.keys(comp.entries).length,
     got = comp.collected.length,
     pc = total ? Math.round((got / total) * 100) : 0;
@@ -40,7 +40,7 @@ export default async function CompendiumPage(props: PageProps<'/games/[id]/compe
           ) : null}
         </div>
       </section>
-      <CompendiumClient gameMap={gmap ? { src: gmap.src, height: gmap.height } : null} game={game} data={comp} signedIn={!!user} initialSection={typeof sp.section === 'string' ? sp.section : undefined} />
+      <CompendiumClient gameMap={gmap ? { src: gmap.src, height: gmap.height, tiles: gmap.tiles ?? null, width: gmap.width ?? null, heightPx: gmap.height_px ?? null, maxZoom: gmap.max_zoom ?? null } : null} game={game} data={comp} signedIn={!!user} initialSection={typeof sp.section === 'string' ? sp.section : undefined} />
     </>
   );
 }
