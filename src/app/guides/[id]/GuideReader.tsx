@@ -162,6 +162,57 @@ export default function GuideReader({
     h.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
   }, []);
 
+  // --- missables: a reminder while the next step is in a mission that has one, a warning when the
+  // reader moves on with steps left in such a mission, and a list of them all
+  const secOf = useMemo(() => {
+    const m: Record<string, string> = {};
+    for (const [sid, ids] of Object.entries(r.sec)) for (const c of ids) m[c] = sid;
+    return m;
+  }, [r.sec]);
+  const secName = useCallback((sid: string | null) => r.toc.find((t) => t.id === sid)?.text.replace(/[*|`]/g, '') || 'this part', [r.toc]);
+  const missLeft = useCallback((sid: string | null, d: Set<string>) => (sid ? (r.sec[sid] || []).filter((c) => !d.has(c)).length : 0), [r.sec]);
+  const missKey = 'wm:miss:' + guide.id;
+  const [missSeen, setMissSeen] = useState<string[]>([]);
+  const [missList, setMissList] = useState(false);
+  const [skipped, setSkipped] = useState<{ sec: string; left: number; texts: string[] } | null>(null);
+  const warnedSkip = useRef(new Set<string>());
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage
+    setMissSeen(ls.get<string[]>(missKey, []));
+  }, [missKey]);
+  const curSec = nextId ? secOf[nextId] : null;
+  const missNow = r.missables.find((m) => m.sec && m.sec === curSec && !missSeen.includes(m.id) && missLeft(m.sec, done) > 0);
+  const jumpTo = useCallback((id: string) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    let d = el.closest('details');
+    while (d) {
+      d.open = true;
+      d = d.parentElement?.closest('details') || null;
+    }
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.animate([{ outline: '3px solid #ff5a1f' }, { outline: '3px solid transparent' }], { duration: 2000 });
+  }, []);
+  // ticking a step further on, with steps left in an earlier mission that has a missable
+  const checkSkipped = useCallback(
+    (ticked: string) => {
+      const order = r.toc.filter((t) => t.lv === 1).map((t) => t.id);
+      const at = order.indexOf(secOf[ticked]);
+      if (at < 1) return;
+      const d = new Set(doneRef.current);
+      d.add(ticked);
+      for (const sid of order.slice(0, at)) {
+        const ms = r.missables.filter((m) => m.sec === sid);
+        const left = missLeft(sid, d);
+        if (!ms.length || !left || warnedSkip.current.has(sid)) continue;
+        warnedSkip.current.add(sid);
+        setSkipped({ sec: sid, left, texts: ms.map((m) => m.text) });
+        return;
+      }
+    },
+    [r.toc, r.missables, secOf, missLeft],
+  );
+
   // --- comments, corrections and confirmations on each step
   const [steps, setSteps] = useState<StepInfo>({ comments: {}, tally: {}, mine: {} });
   const [guideFix, setGuideFix] = useState(false);
@@ -253,6 +304,7 @@ export default function GuideReader({
       if (!c.matches('input[data-c]')) return;
       const id = c.dataset.c!;
       persist([id], c.checked);
+      if (c.checked) checkSkipped(id);
       const ents = r.checkEntries[id];
       if (c.checked && ents?.length) toast('Logged in the compendium: ' + ents.map((k) => comp.entries[k]?.name || k).join(', '));
       if (c.checked && ls.get('wm:follow', true)) setTimeout(() => goNext(), 250);
@@ -299,7 +351,7 @@ export default function GuideReader({
       doc.removeEventListener('click', onClick);
       doc.removeEventListener('keydown', onKey);
     };
-  }, [persist, r.checkEntries, r.checkText, comp.entries, toast, goNext]);
+  }, [persist, r.checkEntries, r.checkText, comp.entries, toast, goNext, checkSkipped]);
 
   // --- map
   useEffect(() => {
@@ -486,6 +538,11 @@ export default function GuideReader({
             </>
           ) : null}
           <div className="tools">
+            {r.missables.length ? (
+              <button type="button" className="btn sm missbtn" onClick={() => setMissList(true)}>
+                ⚠ Missables · {r.missables.length}
+              </button>
+            ) : null}
             <button type="button" className="btn sm" aria-pressed={liked} onClick={toggleLike}>
               {likeLabel}
             </button>
@@ -646,6 +703,96 @@ export default function GuideReader({
           </div>
         ) : null}
       </dialog>
+      {missNow && !sheet && !panel ? (
+        <div className="missalert" role="status">
+          <span>
+            <b>⚠ Missable in {secName(missNow.sec)}</b>
+            {missNow.text}
+          </span>
+          <span className="missalert-b">
+            <button type="button" className="btn sm" onClick={() => jumpTo(missNow.id)}>
+              Show
+            </button>
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() => {
+                const v = [...missSeen, missNow.id];
+                setMissSeen(v);
+                ls.set(missKey, v);
+              }}
+            >
+              Got it
+            </button>
+          </span>
+        </div>
+      ) : null}
+      {skipped ? (
+        <div className="edmodal" role="alertdialog" aria-modal="true" aria-label="Steps left before a missable" onClick={(e) => e.target === e.currentTarget && setSkipped(null)}>
+          <div className="edbox steppanel">
+            <div className="sheet-h">
+              <b>⚠ Before you move on</b>
+            </div>
+            <p>
+              You still have <b>{skipped.left}</b> step{skipped.left === 1 ? '' : 's'} left in <b>{secName(skipped.sec)}</b>, and it has something missable:
+            </p>
+            <ul className="misslist-t">
+              {skipped.texts.map((t, i) => (
+                <li key={i}>{t}</li>
+              ))}
+            </ul>
+            <div className="cmtform-b">
+              <button type="button" className="btn" onClick={() => setSkipped(null)}>
+                Carry on
+              </button>
+              <button
+                type="button"
+                className="btn pri"
+                onClick={() => {
+                  const first = (r.sec[skipped.sec] || []).find((c) => !done.has(c));
+                  setSkipped(null);
+                  const el = first && docRef.current?.querySelector<HTMLElement>(`input[data-c="${CSS.escape(first)}"]`)?.closest<HTMLElement>('.chk');
+                  if (el) setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50);
+                }}
+              >
+                Show what’s left
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {missList ? (
+        <div className="edmodal" role="dialog" aria-modal="true" aria-label="Missables in this guide" onClick={(e) => e.target === e.currentTarget && setMissList(false)}>
+          <div className="edbox steppanel">
+            <div className="sheet-h">
+              <b>Missables · {r.missables.length}</b>
+              <button type="button" className="x" onClick={() => setMissList(false)} aria-label="Close">
+                ×
+              </button>
+            </div>
+            <ul className="misslist">
+              {r.missables.map((m) => {
+                const left = missLeft(m.sec, done);
+                return (
+                  <li key={m.id} className={m.sec && !left ? 'ok' : ''}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMissList(false);
+                        setTimeout(() => jumpTo(m.id), 50);
+                      }}
+                    >
+                      <small>{m.sec ? secName(m.sec) : 'Before you start'}</small>
+                      <span>{m.text}</span>
+                      <em>{!m.sec ? '' : left ? `${left} step${left === 1 ? '' : 's'} left in this part` : '✓ All steps done'}</em>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>
+      ) : null}
       {guideFix ? (
         <GuideFix guideId={guide.id} userId={userId} login={`/login?next=${encodeURIComponent(`/guides/${guide.id}`)}`} forkHref={`/write?fork=${guide.id}`} onClose={() => setGuideFix(false)} />
       ) : null}

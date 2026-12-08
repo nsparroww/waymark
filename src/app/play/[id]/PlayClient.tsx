@@ -16,6 +16,7 @@ import { fromEditable, moveBlock, replaceLines, splitBlocks, toEditable, type Ed
 import { useKeyboard } from '@/lib/useKeyboard';
 import { mediaUrl } from '@/lib/media';
 import { supabaseBrowser } from '@/lib/supabase/client';
+import ShotInbox, { loadShots, type Shot } from './ShotInbox';
 import { addCollectible, addImage, createEntry, appendLines, editBody, pasteNotes, placeEntry, publishDraft, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
 
 type Mode = 'mission' | 'step' | 'collect' | 'warn' | 'tip' | 'note' | 'photo' | 'paste' | 'map';
@@ -52,6 +53,8 @@ export default function PlayClient({
 }) {
   const router = useRouter();
   const [body, setBody] = useState(guide.body);
+  const [shots, setShots] = useState<Shot[] | null>([]);
+  const [showShots, setShowShots] = useState(false);
   const [images, setImages] = useState(guide.images);
   const [title, setTitle] = useState(guide.title);
   const [status, setStatus] = useState(guide.status);
@@ -151,7 +154,8 @@ export default function PlayClient({
 
   function open(m: Mode) {
     if (m === 'photo') {
-      fileRef.current?.click();
+      setMode(null);
+      setShowShots(true);
       return;
     }
     setMode((cur) => (cur === m ? null : m));
@@ -227,6 +231,9 @@ export default function PlayClient({
   }
 
   const blocks = useMemo(() => splitBlocks(body), [body]);
+  useEffect(() => {
+    loadShots(game.id).then(setShots);
+  }, [game.id]);
   const blockHtml = useMemo(
     () => blocks.map((b) => render({ id: guide.id, game_id: guide.gameId, title, body: b.raw, pins: [], images, map: null }, entryMap).html),
     [blocks, guide.id, guide.gameId, title, images, entryMap],
@@ -709,6 +716,7 @@ export default function PlayClient({
             <button key={m.k} type="button" className={mode === m.k ? 'on' : ''} onClick={() => open(m.k)} aria-pressed={mode === m.k}>
               <i aria-hidden="true">{m.icon}</i>
               {m.label}
+              {m.k === 'photo' && shots?.length ? <b className="pbadge">{shots.length}</b> : null}
             </button>
           ))}
           <button type="button" onClick={doUndo} disabled={!undo.length || busy} title={undo.length ? `Undo the last ${undo[undo.length - 1].label}` : 'Nothing to undo'}>
@@ -719,6 +727,32 @@ export default function PlayClient({
         <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => onPhotos(e.target.files)} />
         <input ref={mapFileRef} type="file" accept="image/*" hidden onChange={(e) => onMapFile(e.target.files)} />
       </div>
+      {showShots ? (
+        <ShotInbox
+          userId={userId}
+          gameId={game.id}
+          guideId={guide.id}
+          body={body}
+          blocks={blocks}
+          entries={entries}
+          shots={shots}
+          setShots={setShots}
+          onApplied={(res, msg) => {
+            if (res.body !== undefined) setBody(res.body);
+            if (res.images) setImages(res.images);
+            if (msg) {
+              setUndo([]);
+              toast(msg);
+            }
+          }}
+          onEntryImage={(id, path) => setEntries((x) => x.map((v) => (v.id === id ? { ...v, image: path } : v)))}
+          onAddNow={() => {
+            setShowShots(false);
+            fileRef.current?.click();
+          }}
+          onClose={() => setShowShots(false)}
+        />
+      ) : null}
       {picking && gmap ? (
         <div className="mappick" role="dialog" aria-label="Place on the map">
           <div className="mappick-h">

@@ -49,6 +49,8 @@ export type Rendered = {
   checkEntries: Record<string, string[]>;
   sec: Record<string, string[]>;
   splits: { title: string; rows: SplitRow[] }[];
+  /** every Missable box, in order, with the mission (level-1 heading) it sits in */
+  missables: { id: string; text: string; sec: string | null }[];
 };
 
 type Ctx = Rendered & { g: GuideDoc; entries: Record<string, EntryInfo>; cur: string | null; ids: Record<string, 1> };
@@ -106,6 +108,12 @@ function fx(type: string, arg: string, inner: string[], ctx: Ctx) {
     return `<details class="spoil"><summary>${arg ? inl(arg, ctx) : 'Hidden section'}</summary><div>${block(inner, ctx, false)}</div></details>`;
   if (CALL[type]) {
     const cite = arg && arg.trim().toLowerCase() !== CALL[type].toLowerCase() ? `<cite>${inl(arg, ctx)}</cite>` : '';
+    if (type === 'warn') {
+      const id = uid(ctx, 'm-' + (ctx.missables.length + 1));
+      const text = [arg && arg.trim().toLowerCase() !== 'missable' ? arg : '', ...inner].join(' ').replace(TAG_RE, '').replace(/[*|`]/g, '').replace(/\s+/g, ' ').trim();
+      ctx.missables.push({ id, text, sec: ctx.cur });
+      return `<aside class="call warn" id="${id}"><b>${CALL[type]}</b>${cite}${block(inner, ctx, false)}</aside>`;
+    }
     return `<aside class="call ${type}"><b>${CALL[type]}</b>${cite}${block(inner, ctx, false)}</aside>`;
   }
   if (type === 'splits') {
@@ -239,12 +247,13 @@ export function render(g: GuideDoc, entries: Record<string, EntryInfo> = {}): Re
     checkEntries: {},
     sec: {},
     splits: [],
+    missables: [],
     cur: null,
     ids: {},
   };
   ctx.html = block(String(g.body || '').split(/\r?\n/), ctx, true);
-  const { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, sec, splits } = ctx;
-  return { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, sec, splits };
+  const { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, sec, splits, missables } = ctx;
+  return { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, sec, splits, missables };
 }
 
 /** Stats stored with a guide so lists never need the body. */

@@ -8,7 +8,12 @@ const display = Archivo({ subsets: ['latin'], weight: ['600', '800'], variable: 
 const body = Source_Sans_3({ subsets: ['latin'], weight: ['400', '700'], style: ['normal', 'italic'], variable: '--f-body' });
 const mono = JetBrains_Mono({ subsets: ['latin'], weight: ['500', '700'], variable: '--f-mono' });
 
+const SITE = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000';
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE),
+  openGraph: { siteName: 'Waymark', type: 'website' },
+  twitter: { card: 'summary_large_image' },
   title: { default: 'Waymark Guides', template: '%s · Waymark' },
   description: 'Walkthroughs written by players: 100% routes with maps and checklists, lore guides that separate canon from theory, and speedrun routes with a splits timer.',
 };

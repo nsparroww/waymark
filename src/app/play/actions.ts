@@ -9,6 +9,7 @@ import { isType } from '@/lib/queries';
 import { collectibleStep, parseCollectible, parseNotes, type NoteCollectible } from '@/lib/shorthand';
 import type { Detail, GuideDoc } from '@/lib/types';
 import { entryFields } from '@/lib/entries';
+import { replaceLines } from '@/lib/blocks';
 
 export type NewEntry = { id: string; key: string; name: string; category: string; location: string; note: string; sectionId: string; unverified: boolean; x: number | null; y: number | null; image?: string | null; details?: Detail[] };
 export type PlayResult = { body?: string; images?: Record<string, string>; entries?: NewEntry[]; sections?: { id: string; name: string }[]; error?: string };
@@ -89,6 +90,25 @@ export async function editBody(id: string, expect: string, next: string): Promis
   const body = norm(next) + '\n';
   const err = await saveBody(sb, g, body);
   return err ? { error: err } : { body };
+}
+
+/** Puts an uploaded screenshot into the guide after line `at` (null: at the end). `expect` is the body the
+ *  line number refers to, so a guide changed elsewhere is not edited in the wrong place. */
+export async function placeImage(id: string, expect: string, key: string, path: string, caption: string, at: number | null): Promise<PlayResult> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Draft not found.' };
+  if (!/^[\w-]{1,40}$/.test(key) || !path.startsWith(user.id + '/') || path.length > 200) return { error: 'Bad image.' };
+  const norm = (t: string) => String(t || '').replace(/\s+$/, '');
+  if (norm(g.body) !== norm(expect)) return { error: 'The guide changed in another tab, so it was reloaded. Try again.', body: g.body };
+  const cap = String(caption || '').replace(/[\][()\n]/g, ' ').trim().slice(0, 140);
+  const line = `![${cap}](img:${key})`;
+  const n = g.body.split('\n').length;
+  const body = at == null || at >= n ? joinBody(g.body, line) : replaceLines(g.body, Math.max(0, at), Math.max(0, at), line);
+  const images = { ...(g.images || {}), [key]: path };
+  const err = await saveBody(sb, g, body, images);
+  return err ? { error: err } : { body, images };
 }
 
 /** Removes the last thing added, if the guide still ends with it, and the compendium entry that came with it. */
