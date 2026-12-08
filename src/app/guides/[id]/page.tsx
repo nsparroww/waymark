@@ -1,3 +1,4 @@
+import { missions } from '@/lib/missions';
 import { toGameMap } from '@/lib/gamemap';
 import Link from 'next/link';
 import type { Metadata } from 'next';
@@ -35,6 +36,7 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
   ]);
   const author = (g.author as unknown as { username: string } | null)?.username || g.author_name || 'deleted user';
   const game = g.game as unknown as { id: string; name: string };
+  const parts = missions(g.body);
   const doc: GuideDoc = { id: g.id, game_id: g.game_id, title: g.title, body: g.body, pins: g.pins || [], images: g.images || {}, map: g.map };
   return (
     <>
@@ -58,7 +60,7 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
       ) : null}
       <GuideReader
       guide={doc}
-      meta={{ type: g.type as GuideType, version: g.version, updated_at: g.updated_at, like_count: g.like_count, author, isMine: !!user && g.author_id === user.id }}
+      meta={{ type: g.type as GuideType, version: g.version, updated_at: g.updated_at, like_count: g.like_count, author, authorId: (g.author as unknown as { username: string } | null) ? g.author_id : null, isMine: !!user && g.author_id === user.id }}
       game={game}
       comp={comp}
       initialProgress={user ? (prog.data || []).map((r) => r.check_id) : null}
@@ -67,6 +69,18 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
       published={g.status === 'published'}
       gameMap={toGameMap(gm)}
       />
+      {g.status === 'published' && parts.length > 1 ? (
+        <nav className="wrap mlinksbox" aria-label="Each part on its own page">
+          <b>Each part on its own page</b>
+          <div className="mlinks">
+            {parts.map((m) => (
+              <Link key={m.slug} href={`/guides/${g.id}/m/${m.slug}`}>
+                {m.title}
+              </Link>
+            ))}
+          </div>
+        </nav>
+      ) : null}
     </>
   );
 }

@@ -81,6 +81,11 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
           ) : null}
         </div>
         <h1>{e.name}</h1>
+        {e.by ? (
+          <p className="foundby">
+            Found by <Link href={`/u/${encodeURIComponent(e.by)}`}>{e.by}</Link>
+          </p>
+        ) : null}
         {e.image ? <img className="entpage-img" src={mediaUrl(e.image)} alt={e.name} /> : null}
         {e.location ? (
           <p className="entpage-where">

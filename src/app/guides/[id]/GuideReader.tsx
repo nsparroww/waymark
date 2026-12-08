@@ -11,10 +11,11 @@ import type { GuideDoc, GuideType } from '@/lib/types';
 import { loadStepInfo, type StepInfo } from '@/lib/feedback';
 import { GuideFix, StepPanel } from '@/components/Feedback';
 import StepMap from '@/components/StepMap';
+import FollowButton from '@/components/FollowButton';
 import type { GameMap, MapPin } from '@/components/MapView';
 import { isStepPin, STEP_COLOR } from '@/lib/steppins';
 
-type Meta = { type: GuideType; version: number; updated_at: string; like_count: number; author: string; isMine: boolean };
+type Meta = { type: GuideType; version: number; updated_at: string; like_count: number; author: string; authorId?: string | null; isMine: boolean };
 
 const ls = {
   get<T>(k: string, d: T): T {
@@ -561,8 +562,16 @@ export default function GuideReader({
               {T.label}
             </span>
             <span>
-              by <b style={{ color: 'var(--ink)' }}>{meta.author}</b>
+              by{' '}
+              {meta.authorId ? (
+                <Link className="authlink" href={`/u/${encodeURIComponent(meta.author)}`}>
+                  {meta.author}
+                </Link>
+              ) : (
+                <b style={{ color: 'var(--ink)' }}>{meta.author}</b>
+              )}
             </span>
+            {meta.authorId && published ? <FollowButton authorId={meta.authorId} name={meta.author} userId={userId} /> : null}
             <span>Version {meta.version}</span>
             <span>Updated {fmtDate(meta.updated_at)}</span>
           </div>

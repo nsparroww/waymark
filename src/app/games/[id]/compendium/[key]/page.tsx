@@ -13,7 +13,11 @@ export async function generateMetadata(props: PageProps<'/games/[id]/compendium/
     sb.from('compendium_entries').select('name,location,note').eq('game_id', id).eq('key', key).maybeSingle(),
   ]);
   if (!g || !e) return { title: 'Not found' };
-  return { title: `${e.name} · ${g.name}`, description: [e.location && `Where: ${e.location}`, e.note].filter(Boolean).join(' · ') || undefined };
+  return {
+    title: `${e.name} location · ${g.name}`,
+    description: `Where to find ${e.name} in ${g.name}${e.location ? `: ${e.location}` : ''}.${e.note ? ' ' + e.note : ''}`.slice(0, 300),
+    alternates: { canonical: `/games/${id}/compendium/${key}` },
+  };
 }
 
 export default async function Page(props: PageProps<'/games/[id]/compendium/[key]'>) {

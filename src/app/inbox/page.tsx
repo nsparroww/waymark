@@ -2,6 +2,9 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { currentUser } from '@/lib/supabase/server';
+import { followUpdates } from '@/lib/follows';
+import { fmtDate } from '@/lib/format';
+import FollowSeen from './FollowSeen';
 import InboxClient, { type Suggestion, type RecentComment, type Sent } from './InboxClient';
 
 export const metadata: Metadata = { title: 'Inbox' };
@@ -13,7 +16,7 @@ export default async function InboxPage() {
   const ids = (mine || []).map((g) => g.id);
   const titles = Object.fromEntries((mine || []).map((g) => [g.id, g.title as string]));
   const none = { data: [], error: null };
-  const [sug, cmt, sent] = await Promise.all([
+  const [sug, cmt, sent, fol] = await Promise.all([
     ids.length
       ? sb.from('guide_suggestions').select('id,guide_id,check_id,step_text,body,status,created_at,author:profiles(username)').in('guide_id', ids).order('created_at', { ascending: false }).limit(200)
       : Promise.resolve(none),
@@ -21,6 +24,7 @@ export default async function InboxPage() {
       ? sb.from('step_comments').select('id,guide_id,check_id,body,created_at,author:profiles(username)').in('guide_id', ids).neq('user_id', user.id).order('created_at', { ascending: false }).limit(30)
       : Promise.resolve(none),
     sb.from('guide_suggestions').select('id,guide_id,check_id,step_text,body,status,created_at,guide:guides(title)').eq('user_id', user.id).order('created_at', { ascending: false }).limit(50),
+    followUpdates(sb, user.id),
   ]);
   const missing = [sug, cmt, sent].some((r) => r.error && /relation|schema cache|does not exist/i.test(r.error.message));
   const name = (a: unknown) => (a as { username: string } | null)?.username || 'deleted user';
@@ -28,6 +32,28 @@ export default async function InboxPage() {
   return (
     <div className="wrap inbox">
       <h1>Inbox</h1>
+      {fol.updates.length ? (
+        <section className="inbox-sec">
+          <div className="sechead">
+            <h2>New from authors you follow · {fol.updates.length}</h2>
+            <FollowSeen />
+          </div>
+          <ul className="inbox-list">
+            {fol.updates.map((u) => (
+              <li key={u.id} className="inbox-i">
+                <Link href={`/guides/${u.id}`}>
+                  <b>{u.title}</b>
+                </Link>
+                <span className="mute small">
+                  {u.game} · by <Link href={`/u/${encodeURIComponent(u.author)}`}>{u.author}</Link> · updated {fmtDate(u.updated_at)} · {u.checks} steps
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : fol.following ? (
+        <p className="mute small">No new updates from the {fol.following} author{fol.following === 1 ? '' : 's'} you follow.</p>
+      ) : null}
       {missing ? (
         <p className="err danger">The site database needs its latest update (migration 0700) before the inbox works.</p>
       ) : (

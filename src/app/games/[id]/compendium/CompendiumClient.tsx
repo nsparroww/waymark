@@ -288,6 +288,11 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
                         </h3>
                         <div className="mute" style={{ fontSize: 14.5 }}>
                           {e.category}
+                          {e.by && !e.mine ? (
+                            <span className="foundby-s">
+                              {e.category ? ' · ' : ''}found by <Link href={`/u/${encodeURIComponent(e.by)}`}>{e.by}</Link>
+                            </span>
+                          ) : null}
                         </div>
                       </div>
                     </div>

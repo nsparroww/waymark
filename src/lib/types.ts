@@ -68,5 +68,7 @@ export type EntryInfo = {
   count?: string;
   nth?: number;
   of?: number;
+  /** username of the person who added it */
+  by?: string | null;
 };
 export type Detail = { k: string; v: string };

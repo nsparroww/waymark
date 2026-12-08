@@ -17,6 +17,7 @@ export const entryFields = (e: Record<string, unknown>) => ({
   image: (e.image as string | null) ?? null,
   details: cleanDetails(e.details),
   num: typeof e.num === 'number' ? e.num : null,
+  by: (e.by as { username?: string } | null | undefined)?.username ?? null,
 });
 
 /** Collectible totals of a category: '' is the whole category, any other key a sub-category. */

@@ -1,0 +1,34 @@
+import type { MetadataRoute } from 'next';
+import { anonDb, SITE } from '@/lib/site';
+import { missions } from '@/lib/missions';
+
+export const revalidate = 3600;
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const db = anonDb();
+  const [{ data: games }, { data: guides }, { data: entries }, { data: maps }] = await Promise.all([
+    db.from('games').select('id,created_at').limit(5000),
+    db.from('guides').select('id,body,updated_at,game_id,author:profiles(username)').eq('status', 'published').order('updated_at', { ascending: false }).limit(3000),
+    db.from('compendium_entries').select('key,game_id,created_at').limit(20000),
+    db.from('game_maps').select('game_id').limit(5000),
+  ]);
+  const url = (p: string, lastModified?: string, priority?: number): MetadataRoute.Sitemap[number] => ({ url: SITE + p, ...(lastModified ? { lastModified } : {}), ...(priority ? { priority } : {}) });
+  const withMap = new Set((maps || []).map((m) => m.game_id));
+  const withEntries = new Set((entries || []).map((e) => e.game_id));
+  const authors = new Set<string>();
+  const out: MetadataRoute.Sitemap = [url('/', undefined, 1), url('/games', undefined, 0.8), url('/requests', undefined, 0.4)];
+  for (const g of games || []) {
+    out.push(url(`/games/${g.id}`, undefined, 0.8));
+    if (withEntries.has(g.id)) out.push(url(`/games/${g.id}/compendium`, undefined, 0.6), url(`/games/${g.id}/checklist`, undefined, 0.6));
+    if (withMap.has(g.id)) out.push(url(`/games/${g.id}/map`, undefined, 0.6));
+  }
+  for (const g of guides || []) {
+    out.push(url(`/guides/${g.id}`, g.updated_at, 0.9));
+    for (const m of missions(g.body)) out.push(url(`/guides/${g.id}/m/${m.slug}`, g.updated_at, 0.7));
+    const a = (g.author as unknown as { username: string } | null)?.username;
+    if (a) authors.add(a);
+  }
+  for (const e of entries || []) out.push(url(`/games/${e.game_id}/compendium/${e.key}`, e.created_at, 0.6));
+  for (const a of authors) out.push(url(`/u/${encodeURIComponent(a)}`, undefined, 0.4));
+  return out.slice(0, 50000);
+}

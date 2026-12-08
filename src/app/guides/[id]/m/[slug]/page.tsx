@@ -1,0 +1,87 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { cache } from 'react';
+import { supabaseServer } from '@/lib/supabase/server';
+import { loadCompendium } from '@/lib/compendium';
+import { missions } from '@/lib/missions';
+import { render } from '@/lib/format';
+
+// One mission of a published guide as its own page, so search engines can send players straight to it.
+const load = cache(async (id: string) => {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const sb = await supabaseServer();
+  const { data: g } = await sb.from('guides').select('id,game_id,title,body,pins,images,status,author:profiles(username),game:games(id,name)').eq('id', id).eq('status', 'published').maybeSingle();
+  return g ? { sb, g, list: missions(g.body), game: g.game as unknown as { id: string; name: string }, author: (g.author as unknown as { username: string } | null)?.username || null } : null;
+});
+
+const plain = (md: string) =>
+  md
+    .split('\n')
+    .filter((l) => /^\s*[-*] \[[ x]\]/i.test(l))
+    .map((l) => l.replace(/^\s*[-*] \[[ x]\]\s*(\?\s*)?/i, '').replace(/@(entry|pin|tag)\([^)]*\)/g, '').replace(/[*_`|]/g, '').trim())
+    .filter(Boolean);
+
+export async function generateMetadata(props: PageProps<'/guides/[id]/m/[slug]'>): Promise<Metadata> {
+  const { id, slug } = await props.params;
+  const d = await load(id);
+  const m = d?.list.find((x) => x.slug === slug);
+  if (!d || !m) return { title: 'Not found' };
+  const steps = plain(m.body);
+  return {
+    title: `${m.title} · ${d.game.name} walkthrough`,
+    description: (steps.length ? `${m.title} in ${d.game.name}, step by step: ${steps.slice(0, 3).join('; ')}${steps.length > 3 ? '…' : '.'}` : `${m.title} in ${d.game.name}.`).slice(0, 300),
+    alternates: { canonical: `/guides/${id}/m/${slug}` },
+  };
+}
+
+export default async function MissionPage(props: PageProps<'/guides/[id]/m/[slug]'>) {
+  const { id, slug } = await props.params;
+  const d = await load(id);
+  const i = d ? d.list.findIndex((x) => x.slug === slug) : -1;
+  if (!d || i < 0) notFound();
+  const m = d.list[i];
+  const comp = await loadCompendium(d.sb, d.g.game_id);
+  const r = render({ id: d.g.id, game_id: d.g.game_id, title: d.g.title, body: m.body, pins: d.g.pins || [], images: d.g.images || {}, map: null }, comp.entries);
+  const prev = d.list[i - 1],
+    next = d.list[i + 1];
+  return (
+    <div className="wrap mission" style={{ paddingBlock: 20 }}>
+      <div className="crumb">
+        <Link href={`/games/${d.game.id}`}>{d.game.name}</Link> / <Link href={`/guides/${d.g.id}`}>{d.g.title}</Link>
+      </div>
+      <h1 style={{ margin: '6px 0 4px' }}>{m.title}</h1>
+      <p className="mute" style={{ margin: 0 }}>
+        Part {i + 1} of {d.list.length} · {m.steps} step{m.steps === 1 ? '' : 's'}
+        {d.author ? (
+          <>
+            {' '}
+            · by <Link href={`/u/${encodeURIComponent(d.author)}`}>{d.author}</Link>
+          </>
+        ) : null}
+      </p>
+      <p className="note" style={{ margin: '12px 0' }}>
+        Tick steps and keep your progress in the <Link href={`/guides/${d.g.id}#s-${m.slug}`}>full guide</Link>.
+      </p>
+      <article className="doc readonly" dangerouslySetInnerHTML={{ __html: r.html }} />
+      <nav className="mnav" aria-label="Other parts">
+        {prev ? (
+          <Link className="btn" href={`/guides/${d.g.id}/m/${prev.slug}`}>
+            ← {prev.title}
+          </Link>
+        ) : (
+          <span />
+        )}
+        {next ? (
+          <Link className="btn pri" href={`/guides/${d.g.id}/m/${next.slug}`}>
+            {next.title} →
+          </Link>
+        ) : (
+          <Link className="btn pri" href={`/guides/${d.g.id}`}>
+            Back to the full guide
+          </Link>
+        )}
+      </nav>
+    </div>
+  );
+}

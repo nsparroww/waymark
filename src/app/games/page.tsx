@@ -40,7 +40,9 @@ export default async function Games(props: PageProps<'/games'>) {
       </div>
       <div className="sechead" style={{ marginTop: 6 }}>
         <h1 style={{ fontSize: 'clamp(32px,4vw,46px)' }}>{series || 'All games'}</h1>
-        <span className="mute">{count ?? 0} games</span>
+        <span className="mute">
+          {count ?? 0} games · <Link href="/requests">Request a game</Link>
+        </span>
       </div>
       <form className="search" action="/games" method="get" role="search" style={{ marginBottom: 16 }}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
@@ -67,7 +69,9 @@ export default async function Games(props: PageProps<'/games'>) {
             ))}
           </div>
         ) : (
-          <div className="empty">No games match “{q}”.</div>
+          <div className="empty">
+            No games match “{q}”. <Link href="/requests">Request it</Link>
+          </div>
         )
       ) : groups.length ? (
         groups.map((grp) => (

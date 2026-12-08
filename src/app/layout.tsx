@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
+import { followUpdates } from '@/lib/follows';
+import { SITE } from '@/lib/site';
 import { Archivo, Source_Sans_3, JetBrains_Mono } from 'next/font/google';
 import { currentUser } from '@/lib/supabase/server';
 import './globals.css';
@@ -8,7 +10,6 @@ const display = Archivo({ subsets: ['latin'], weight: ['600', '800'], variable: 
 const body = Source_Sans_3({ subsets: ['latin'], weight: ['400', '700'], style: ['normal', 'italic'], variable: '--f-body' });
 const mono = JetBrains_Mono({ subsets: ['latin'], weight: ['500', '700'], variable: '--f-mono' });
 
-const SITE = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
@@ -25,6 +26,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const inbox = user
     ? ((await sb.from('guide_suggestions').select('id,guides!inner(author_id)', { count: 'exact', head: true }).eq('status', 'open').eq('guides.author_id', user.id)).count ?? 0)
     : 0;
+  const follow = user ? (await followUpdates(sb, user.id)).updates.length : 0;
+  const badge = inbox + follow;
   return (
     <html lang="en" className={`${display.variable} ${body.variable} ${mono.variable}`}>
       <body>
@@ -51,7 +54,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                     <path d="M3 13l3-8h12l3 8v6H3z" />
                     <path d="M3 13h5l1 2h6l1-2h5" />
                   </svg>
-                  {inbox ? <b className="navbadge">{inbox > 99 ? '99+' : inbox}</b> : null}
+                  {badge ? <b className="navbadge">{badge > 99 ? '99+' : badge}</b> : null}
                 </Link>
               ) : null}
               <Link href="/games" className="hide-s">
@@ -79,7 +82,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <div>
               <b style={{ color: 'var(--ink)' }}>Waymark</b> · walkthroughs written by players: 100% routes, lore and canon, speedruns.
             </div>
-            <div>Covers: publisher box art, via Wikipedia.</div>
+            <div>
+              <Link href="/games">Games</Link> · <Link href="/requests">Game requests</Link> · Covers: publisher box art, via Wikipedia.
+            </div>
           </div>
         </footer>
       </body>

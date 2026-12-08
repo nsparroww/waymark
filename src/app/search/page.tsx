@@ -41,7 +41,9 @@ export default async function SearchPage(props: PageProps<'/search'>) {
       {q.length < 2 ? (
         <p className="mute">Type at least two letters. Search covers game names, guide titles, every step in every guide, and every compendium entry with its map pin.</p>
       ) : !total ? (
-        <p className="mute">Nothing found for “{q}”.</p>
+        <p className="mute">
+          Nothing found for “{q}”. Is it a game? <Link href="/requests">Request it</Link> so a writer picks it up.
+        </p>
       ) : (
         <>
           {res.entries.length ? (

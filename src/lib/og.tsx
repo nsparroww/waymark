@@ -5,13 +5,12 @@ import { ImageResponse } from 'next/og';
 import { headers } from 'next/headers';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createClient } from '@supabase/supabase-js';
 import { mediaUrl } from './media';
 
 export const OG_SIZE = { width: 1200, height: 630 };
 
 /** A cookie-less client: share cards show only what anyone can see. */
-export const anonDb = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+export { anonDb } from './site';
 
 /** Fetches an image (site path, storage path or https) and returns it as a PNG data URL that fits w×h, or ''.
  *  Covers are WebP, which the card renderer cannot read, so everything goes through sharp. */
