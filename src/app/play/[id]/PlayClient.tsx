@@ -3,7 +3,7 @@
 // Play mode: write a guide while playing. Every tap appends to a private draft and saves at once.
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Cover } from '@/components/bits';
 import { COMP_COLORS, render } from '@/lib/format';
 import { parseNotes } from '@/lib/shorthand';
@@ -77,11 +77,36 @@ export default function PlayClient({
     io.observe(el);
     return () => io.disconnect();
   }, []);
+  // switching between reading and editing keeps the same heading or step at the same place on screen
+  const anchor = useRef<{ sel: string; off: number; ratio: number } | null>(null);
   const toggleEdit = () => {
+    const top = (document.querySelector('header.top')?.getBoundingClientRect().bottom || 0) + 8;
+    const doc = document.querySelector('.playdoc');
+    let sel = '',
+      off = 0;
+    for (const el of doc?.querySelectorAll<HTMLElement>('[id^="s-"], [id^="m-"], input[data-c]') || []) {
+      const box = (el.matches('input') ? el.closest<HTMLElement>('.chk, li') || el : el).getBoundingClientRect();
+      if (box.bottom < top) continue;
+      sel = el.id ? `[id="${CSS.escape(el.id)}"]` : `input[data-c="${CSS.escape(el.dataset.c!)}"]`;
+      off = box.top;
+      break;
+    }
+    const max = document.documentElement.scrollHeight - innerHeight;
+    anchor.current = { sel, off, ratio: max > 0 ? scrollY / max : 0 };
     setEditMode((v) => !v);
     setOpenBlock(null);
     setMode(null);
   };
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    if (!a) return;
+    anchor.current = null;
+    const el = a.sel ? document.querySelector<HTMLElement>(`.playdoc ${a.sel}`) : null;
+    if (el) {
+      const box = (el.matches('input') ? el.closest<HTMLElement>('.brow, .chk, li') || el : el).getBoundingClientRect();
+      scrollTo({ top: scrollY + box.top - a.off, behavior: 'instant' });
+    } else scrollTo({ top: a.ratio * (document.documentElement.scrollHeight - innerHeight), behavior: 'instant' });
+  }, [editMode]);
   const [openBlock, setOpenBlock] = useState<{ i: number; insert?: boolean } | null>(null);
   const [draft, setDraft] = useState<Editable | null>(null);
   const [editingEntry, setEditingEntry] = useState<EditEntry | null>(null);
