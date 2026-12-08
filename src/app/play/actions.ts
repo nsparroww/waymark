@@ -33,7 +33,18 @@ export async function startPlaythrough(form: FormData) {
   if (!isType(type)) throw new Error('Unknown guide type');
   const { data: game } = await sb.from('games').select('id,name').eq('id', gameId).maybeSingle();
   if (!game) throw new Error('Unknown game');
-  const { data: existing } = await sb.from('guides').select('id').eq('game_id', gameId).eq('author_id', user.id).eq('status', 'draft').eq('type', type).limit(1).maybeSingle();
+  // carry on with the guide already started for this game and type, published or not
+  const { data: existing } = await sb
+    .from('guides')
+    .select('id')
+    .eq('game_id', gameId)
+    .eq('author_id', user.id)
+    .in('status', ['draft', 'published'])
+    .eq('type', type)
+    .order('check_count', { ascending: false })
+    .order('updated_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
   if (existing) redirect(`/play/${existing.id}`);
   const body = STARTERS[type];
   const doc: GuideDoc = { id: 'new', game_id: gameId, title: '', body, pins: [], images: {}, map: null };
@@ -297,6 +308,21 @@ export async function publishDraft(id: string): Promise<PlayResult> {
   revalidatePath('/');
   revalidatePath(`/games/${g.game_id}`);
   revalidatePath(`/games/${g.game_id}/compendium`);
+  return {};
+}
+
+/** Takes a published guide back to a private draft. */
+export async function unpublishGuide(id: string): Promise<PlayResult> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Guide not found.' };
+  if (g.status !== 'published') return {};
+  const { error } = await sb.from('guides').update({ status: 'draft' }).eq('id', id);
+  if (error) return { error: error.message };
+  revalidatePath('/');
+  revalidatePath(`/games/${g.game_id}`);
+  revalidatePath(`/guides/${id}`);
   return {};
 }
 

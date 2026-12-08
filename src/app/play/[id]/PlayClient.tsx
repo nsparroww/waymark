@@ -17,7 +17,7 @@ import { useKeyboard } from '@/lib/useKeyboard';
 import { mediaUrl } from '@/lib/media';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import ShotInbox, { loadShots, type Shot } from './ShotInbox';
-import { addCollectible, addImage, createEntry, appendLines, editBody, pasteNotes, placeEntry, publishDraft, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
+import { addCollectible, addImage, createEntry, appendLines, editBody, pasteNotes, placeEntry, publishDraft, unpublishGuide, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
 
 type Mode = 'mission' | 'step' | 'collect' | 'warn' | 'tip' | 'note' | 'photo' | 'paste' | 'map';
 type Undo = { text: string; keys?: string[]; imageKey?: string; label: string };
@@ -407,6 +407,19 @@ export default function PlayClient({
     }
   }
 
+  async function unpublish() {
+    if (!confirm('Take this guide back to a private draft? Readers will no longer see it until you publish again.')) return;
+    setBusy(true);
+    const res = await unpublishGuide(guide.id);
+    setBusy(false);
+    if (res.error) toast(res.error);
+    else {
+      setStatus('draft');
+      toast('Back to draft: only you can see it');
+      router.refresh();
+    }
+  }
+
   const pastePreview = useMemo(() => {
     if (mode !== 'paste' || !text.trim()) return null;
     const p = parseNotes(text);
@@ -467,7 +480,15 @@ export default function PlayClient({
               <button type="button" className="btn pri" onClick={publish} disabled={busy}>
                 Publish
               </button>
-            ) : null}
+            ) : (
+              <button type="button" className="btn" onClick={unpublish} disabled={busy}>
+                Back to draft
+              </button>
+            )}
+            <span className={'ph-status' + (status === 'draft' ? ' draft' : '')} title={status === 'draft' ? 'Only you can see this guide' : 'Readers see every change right away'}>
+              <i aria-hidden="true" />
+              {status === 'draft' ? 'Draft, only you can see it' : 'Published, changes are live'}
+            </span>
           </div>
         </div>
       </header>

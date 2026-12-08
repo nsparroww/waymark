@@ -42,6 +42,17 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
             <b>Draft.</b> Only you can see this guide. <Link href={`/play/${g.id}`}>Continue in Play mode</Link>
           </div>
         </div>
+      ) : user && g.author_id === user.id ? (
+        <div className="draftbar mine">
+          <div className="wrap">
+            <span>
+              <b>Your guide.</b> Readers see changes as soon as you make them.
+            </span>
+            <Link className="btn sm pri" href={`/play/${g.id}`}>
+              Continue in Play mode
+            </Link>
+          </div>
+        </div>
       ) : null}
       <GuideReader
       guide={doc}

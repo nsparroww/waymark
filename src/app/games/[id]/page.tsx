@@ -31,9 +31,11 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
   const [cont, latest] = await Promise.all([continueReading(sb, user?.id, prog, { game: id, limit: 3 }), latestForGame(sb, id, comp.sections)]);
   const pinned = Object.values(comp.entries).filter((e) => e.x != null).length;
   const { data: drafts } = user
-    ? await sb.from('guides').select('id,title,check_count,updated_at').eq('game_id', id).eq('author_id', user.id).eq('status', 'draft').order('updated_at', { ascending: false })
+    ? await sb.from('guides').select('id,title,type,status,check_count,updated_at').eq('game_id', id).eq('author_id', user.id).in('status', ['draft', 'published']).order('updated_at', { ascending: false })
     : { data: null };
   const shown = type ? all.filter((x) => x.type === type) : all;
+  // the 100% guide with the most in it (an empty extra draft never hides the real one)
+  const my100 = drafts?.filter((d) => d.type === 'complete').sort((a, b) => b.check_count - a.check_count)[0];
   const total = Object.keys(comp.entries).length;
   const pct = total ? Math.round((comp.collected.length / total) * 100) : 0;
   return (
@@ -65,13 +67,19 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
             </p>
           ) : null}
           <div className="gacts">
-            <form action={startPlaythrough}>
-              <input type="hidden" name="game" value={g.id} />
-              <input type="hidden" name="type" value="complete" />
-              <button className="btn pri" type="submit">
-                Start a 100% playthrough
-              </button>
-            </form>
+            {my100 ? (
+              <Link className="btn pri" href={`/play/${my100.id}`}>
+                Continue your 100% playthrough
+              </Link>
+            ) : (
+              <form action={startPlaythrough}>
+                <input type="hidden" name="game" value={g.id} />
+                <input type="hidden" name="type" value="complete" />
+                <button className="btn pri" type="submit">
+                  Start a 100% playthrough
+                </button>
+              </form>
+            )}
             <Link className="btn" href={`/write?game=${g.id}`}>
               Write a full guide
             </Link>
@@ -235,10 +243,13 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
           </div>
           {drafts?.length ? (
             <div className="mydrafts">
-              <b>Your drafts</b>
+              <b>Your guides</b>
               {drafts.map((d) => (
                 <Link key={d.id} href={`/play/${d.id}`}>
-                  {d.title} <span className="mute">· {d.check_count} steps</span>
+                  {d.title}{' '}
+                  <span className="mute">
+                    · {d.status === 'published' ? 'published' : 'draft'} · {d.check_count} step{d.check_count === 1 ? '' : 's'} · continue in Play mode
+                  </span>
                 </Link>
               ))}
             </div>
