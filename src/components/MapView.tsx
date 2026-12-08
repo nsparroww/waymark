@@ -44,7 +44,36 @@ function space(map: GameMap) {
 }
 
 const pinHtml = (color: string, found: boolean) =>
-  `<span class="lpin${found ? ' found' : ''}" style="--c:${esc(color)}"><svg viewBox="-13 -38 26 39" width="26" height="39" aria-hidden="true"><path d="M0 0C-6-9-12-15-12-23a12 12 0 1 1 24 0C12-15 6-9 0 0Z" fill="var(--c)" stroke="#fff" stroke-width="2"/><circle cy="-23" r="5" fill="#fff"/><path class="tick" d="M-5-23l3.5 3.5L5-27" fill="none" stroke="var(--c)" stroke-width="3" stroke-linecap="round"/></svg></span>`;
+  `<span class="lpin${found ? ' found' : ''}" style="--c:${esc(color)}"><svg viewBox="-13 -38 26 39" width="22" height="33" aria-hidden="true"><path d="M0 0C-6-9-12-15-12-23a12 12 0 1 1 24 0C12-15 6-9 0 0Z" fill="var(--c)" stroke="#fff" stroke-width="2"/><circle cy="-23" r="5" fill="#fff"/><path class="tick" d="M-5-23l3.5 3.5L5-27" fill="none" stroke="var(--c)" stroke-width="3" stroke-linecap="round"/></svg></span>`;
+
+/** Paints the area around the map in the colour of the image's bottom-left corner (usually sea),
+ *  so a map that does not fill the screen blends in instead of sitting on a dark frame. */
+function matchEdge(node: HTMLElement, src: string) {
+  const im = new Image();
+  im.crossOrigin = 'anonymous';
+  im.onload = () => {
+    try {
+      const c = document.createElement('canvas');
+      c.width = c.height = 4;
+      const ctx = c.getContext('2d')!;
+      const s = Math.max(4, Math.round(im.width / 100));
+      ctx.drawImage(im, 2, im.height - s - 2, s, s, 0, 0, 4, 4);
+      const d = ctx.getImageData(0, 0, 4, 4).data;
+      let r = 0,
+        g = 0,
+        b = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        r += d[i];
+        g += d[i + 1];
+        b += d[i + 2];
+      }
+      node.style.setProperty('background', `rgb(${Math.round(r / 16)} ${Math.round(g / 16)} ${Math.round(b / 16)})`, 'important');
+    } catch {
+      // the image host did not allow reading pixels: keep the default colour
+    }
+  };
+  im.src = src;
+}
 
 type State = { L?: LWithCluster; m?: Leaflet.Map; cluster?: Leaflet.LayerGroup; placed?: Leaflet.Marker; ro?: ResizeObserver; markers: Map<string, Leaflet.Marker> };
 
@@ -76,11 +105,15 @@ export default function MapView({ map, pins, onPlace, placed, isFound, toggleFou
     loadLeaflet().then((L) => {
       if (dead || !el.current) return;
       const { W, H, z, tiled } = space(map);
-      const m = L.map(el.current, { crs: L.CRS.Simple, minZoom: -6, maxZoom: z + 2, zoomSnap: 0.25, zoomControl: true, attributionControl: false, maxBoundsViscosity: 0.8 });
+      const top = tiled ? z : z + 2; // past the image's own detail it only gets blurrier
+      const m = L.map(el.current, { crs: L.CRS.Simple, minZoom: -6, maxZoom: top, zoomSnap: 0.25, zoomControl: true, attributionControl: false, maxBoundsViscosity: 0.8 });
       const bounds = L.latLngBounds(m.unproject([0, H], z), m.unproject([W, 0], z));
       if (tiled) {
         const url = mediaUrl(`${map.tiles}/0/0/0.jpg`).replace(/\/0\/0\/0\.jpg$/, '/{z}/{x}/{y}.jpg');
-        L.tileLayer(url, { tileSize: 256, minZoom: -6, maxZoom: z + 2, maxNativeZoom: z, minNativeZoom: 0, noWrap: true, bounds }).addTo(m);
+        // on high-density screens draw each tile at half size, one zoom level deeper, so it stays sharp
+        // (done by hand: Leaflet's detectRetina also clamps the layer's zoom range, which blanks the map)
+        const hd = window.devicePixelRatio > 1.5 ? 1 : 0;
+        L.tileLayer(url, { tileSize: 256 >> hd, zoomOffset: hd, minZoom: -6, maxZoom: top, maxNativeZoom: z - hd, minNativeZoom: -hd, noWrap: true, bounds }).addTo(m);
       } else L.imageOverlay(mediaUrl(map.src), bounds).addTo(m);
       m.fitBounds(bounds);
       m.setMinZoom(m.getZoom() - 0.5);
@@ -98,6 +131,7 @@ export default function MapView({ map, pins, onPlace, placed, isFound, toggleFou
       // a container that changes size (bottom sheets, full screen) needs a re-measure
       s.ro = new ResizeObserver(() => m.invalidateSize());
       s.ro.observe(el.current);
+      matchEdge(el.current, mediaUrl(map.src));
       el.current.dispatchEvent(new Event('wm-map-ready'));
     });
     return () => {
@@ -122,7 +156,7 @@ export default function MapView({ map, pins, onPlace, placed, isFound, toggleFou
         st.current.markers.clear();
         for (const p of JSON.parse(pinKey) as MapPin[]) {
           const mk = L.marker(m.unproject([p.x * W, p.y * H], z), {
-            icon: L.divIcon({ className: 'lpin-wrap', html: pinHtml(p.color || '#0f8a8a', !!cb.current.isFound?.(p.id)), iconSize: [26, 39], iconAnchor: [13, 39], popupAnchor: [0, -34] }),
+            icon: L.divIcon({ className: 'lpin-wrap', html: pinHtml(p.color || '#0f8a8a', !!cb.current.isFound?.(p.id)), iconSize: [22, 33], iconAnchor: [11, 33], popupAnchor: [0, -29] }),
             title: p.label,
           });
           mk.bindPopup(() => {
@@ -155,7 +189,7 @@ export default function MapView({ map, pins, onPlace, placed, isFound, toggleFou
         if (!placed) return;
         const { W, H, z } = space(map);
         st.current.placed = L.marker(m.unproject([placed.x * W, placed.y * H], z), {
-          icon: L.divIcon({ className: 'lpin-wrap new', html: pinHtml('#c53030', false), iconSize: [26, 39], iconAnchor: [13, 39] }),
+          icon: L.divIcon({ className: 'lpin-wrap new', html: pinHtml('#c53030', false), iconSize: [22, 33], iconAnchor: [11, 33] }),
           interactive: false,
           zIndexOffset: 1000,
         }).addTo(m);
