@@ -18,7 +18,8 @@ const put = (k: string, v: unknown) => {
 };
 
 export function mountSplits(el: HTMLElement, sp: { title: string; rows: SplitRow[] }, key: string, toast: (m: string) => void, onActive: (a: SplitApi) => void, opts: Opts = {}): SplitApi {
-  const st = { t0: 0, times: [] as number[], run: false, golds: new Set<number>() };
+  // prev: what the saved best segment was before this run beat it, so Undo can put it back
+  const st = { t0: 0, times: [] as number[], run: false, golds: new Set<number>(), prev: new Map<number, number | null>() };
   let raf = 0;
   const bestK = 'wm:best:' + key,
     goldK = 'wm:gold:' + key;
@@ -91,6 +92,7 @@ export function mountSplits(el: HTMLElement, sp: { title: string; rows: SplitRow
     cancelAnimationFrame(raf);
     st.times = [];
     st.golds = new Set();
+    st.prev = new Map();
     st.run = false;
     clock.textContent = '0:00.00';
     go.textContent = 'Start';
@@ -114,6 +116,7 @@ export function mountSplits(el: HTMLElement, sp: { title: string; rows: SplitRow
     const gold = get(goldK) || [];
     const s = seg(st.times, i);
     if (gold[i] == null || s < gold[i]) {
+      st.prev.set(i, gold[i] ?? null);
       gold[i] = s;
       put(goldK, gold);
       st.golds.add(i);
@@ -146,7 +149,15 @@ export function mountSplits(el: HTMLElement, sp: { title: string; rows: SplitRow
     onActive(api);
     if (st.times.length && st.run) {
       st.times.pop();
-      st.golds.delete(st.times.length);
+      const i = st.times.length;
+      // an undone split must not leave its time behind as a best segment
+      if (st.golds.has(i)) {
+        const gold: (number | null)[] = get(goldK) || [];
+        gold[i] = st.prev.get(i) ?? null;
+        put(goldK, gold);
+      }
+      st.golds.delete(i);
+      st.prev.delete(i);
       draw();
     }
   };

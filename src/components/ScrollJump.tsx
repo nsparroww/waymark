@@ -1,9 +1,9 @@
 'use client';
 // One round button on long pages: in the top half it jumps to the bottom, in the bottom half back to the top.
-// It sits above whatever bar is fixed at the bottom of the page (guide bar, Play mode dock, bulk bar…).
+// It sits above whatever bar is fixed at the bottom of the page (guide bar, Play mode dock, bulk bar, splits timer…).
 import { useEffect, useRef, useState } from 'react';
 
-const BARS = '.fab, .playdock, .bulkbar, .missalert';
+const BARS = '.fab, .playdock, .bulkbar, .missalert, .spmini';
 
 /** Where "bottom" is: in Play mode the newest step, just above the add bar (as after adding); elsewhere the page end. */
 function bottomTarget() {
@@ -20,9 +20,11 @@ export default function ScrollJump() {
   const raf = useRef(0);
 
   useEffect(() => {
+    // at most one measure per frame. Not cancel-and-reschedule: a splits timer changes the page every frame, which would push the measure back forever
     const measure = () => {
-      cancelAnimationFrame(raf.current);
+      if (raf.current) return;
       raf.current = requestAnimationFrame(() => {
+        raf.current = 0;
         const el = document.scrollingElement || document.documentElement;
         const max = el.scrollHeight - innerHeight;
         const show = max > innerHeight * 0.8;
@@ -43,10 +45,14 @@ export default function ScrollJump() {
     // pages grow (steps added, sections opened) and bars come and go
     const ro = new ResizeObserver(measure);
     ro.observe(document.body);
-    const mo = new MutationObserver(measure);
-    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    // the running clock and times of a splits timer change every frame; they never move a bar
+    const mo = new MutationObserver((recs) => {
+      if (recs.some((r) => !(r.target as Element).closest?.('.clock, .spt'))) measure();
+    });
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
     return () => {
       cancelAnimationFrame(raf.current);
+      raf.current = 0;
       removeEventListener('scroll', measure);
       removeEventListener('resize', measure);
       ro.disconnect();
