@@ -462,6 +462,7 @@ export default function PlayClient({
     setEntries((e) => [...e.filter((x) => x.key !== res.entry!.key), res.entry!]);
     if (res.entry.sectionId) localStorage.setItem(SEC_KEY, res.entry.sectionId);
     if (res.reused) toast(`“${res.entry.name}” is already in the compendium, so this step links to it`);
+    else if (entries.some((x) => x.key !== res.entry!.key && x.sectionId === res.entry!.sectionId && x.name.trim().toLowerCase() === res.entry!.name.trim().toLowerCase())) toast(`Added another “${res.entry.name}” with its own number`);
     return res.entry;
   }
 
@@ -1409,7 +1410,8 @@ function EntryLinker({
               <optgroup key={sec.id} label={sec.name}>
                 {list.map((e) => (
                   <option key={e.key} value={e.key}>
-                    {e.name}
+                    {/* several with one name (Basketball, Basketball…): say which is which */}
+                    {list.filter((x) => x.name.trim().toLowerCase() === e.name.trim().toLowerCase()).length > 1 ? `${e.name} · ${e.location?.trim() || e.key}` : e.name}
                   </option>
                 ))}
               </optgroup>
