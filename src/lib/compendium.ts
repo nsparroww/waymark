@@ -50,6 +50,22 @@ export async function loadCompendium(sb: SupabaseClient, gameId: string, userId?
     if (!g.body.includes('@entry(')) continue;
     const r = render(g);
     for (const [key, cids] of Object.entries(r.entryChecks)) for (const cid of cids) (linked[key] ||= []).push({ gid: g.id, title: g.title, cid, text: r.checkText[cid] });
+    // an item with no spot of its own takes the map pin of a step that names it ("Phoenix @entry(..) @pin(s3)")
+    if (!g.map) {
+      for (const [pid, cids] of Object.entries(r.pinChecks)) {
+        const p = (g.pins || []).find((x) => x.id === pid && x.cat === 'step');
+        if (!p) continue;
+        for (const cid of cids)
+          for (const key of r.checkEntries[cid] || []) {
+            const e = entries[key];
+            if (!e || e.x != null) continue;
+            const spot = { x: p.x, y: p.y, pinFrom: g.id + '|' + pid };
+            Object.assign(e, spot);
+            const row = byId.get(e.sectionId)?.entries.find((x) => x.key === key);
+            if (row) Object.assign(row, spot);
+          }
+      }
+    }
   }
   if (!userId) return { sections, entries, linked, collected: [], manual: [], done: [] };
 

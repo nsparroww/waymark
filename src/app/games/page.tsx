@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { matchGameIds } from '@/lib/queries';
 import Link from 'next/link';
 import { supabaseServer } from '@/lib/supabase/server';
 import { bySeries, GameCard } from '@/components/bits';
@@ -17,11 +18,13 @@ export default async function Games(props: PageProps<'/games'>) {
 
   // Searching pages through a flat list; browsing shows every game grouped by series.
   let query = sb.from('games').select('*', { count: 'exact' }).order('name');
-  if (q) query = query.ilike('name', `%${q}%`).range((page - 1) * PER, page * PER - 1);
+  // a search matches short names too ("gta 6", "botw"), then pages through the matches
+  const ids = q ? await matchGameIds(sb, q) : [];
+  if (q) query = query.in('id', ids.concat(['_'])).limit(1000);
   else if (series) query = query.eq('series', series).limit(1000);
   else query = query.limit(1000);
   const { data, count } = await query;
-  const games = (data || []) as Game[];
+  const games = (q ? (data || []).slice((page - 1) * PER, page * PER) : data || []) as Game[];
 
   const { data: counts } = await sb.from('guides').select('game_id').eq('status', 'published').in('game_id', games.map((g) => g.id).concat(['_']));
   const per = new Map<string, number>();

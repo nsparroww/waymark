@@ -13,6 +13,7 @@ import EntryEditor, { type EditEntry } from '@/components/EntryEditor';
 import PlacePin, { savePin } from '@/components/PlacePin';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { toggleEntry, type CompData } from '@/lib/compendium';
+import { localCollected, moveLocalToAccount, toggleLocal } from '@/lib/localComp';
 import { mediaUrl } from '@/lib/media';
 
 export default function EntryPage({ game, data, sectionId, entryKey, userId, gameMap }: { game: { id: string; name: string }; data: CompData; sectionId: string; entryKey: string; userId?: string; gameMap: GameMap | null }) {
@@ -21,6 +22,17 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
   const sec = data.sections.find((s) => s.id === sectionId)!;
   const e = sec.entries.find((x) => x.key === entryKey)!;
   const [on, setOn] = useState(data.collected.includes(e.key));
+  // not signed in: collected in this browser; signed in: browser ticks move into the account
+  useEffect(() => {
+    if (!userId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage, read after hydration
+      setOn(localCollected(game.id, data).has(e.key));
+      return;
+    }
+    moveLocalToAccount(supabaseBrowser(), game.id, data).then((moved) => {
+      if (moved.includes(e.key)) setOn(true);
+    });
+  }, [userId, game.id, data, e.key]);
   const [editing, setEditing] = useState<EditEntry | null>(null);
   const [msg, setMsg] = useState('');
   const [placing, setPlacing] = useState(false);
@@ -37,9 +49,9 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
   const login = `/login?next=${encodeURIComponent(`/games/${game.id}/compendium/${e.key}`)}`;
 
   async function toggle() {
-    if (!userId) return router.push(login);
     const v = !on;
     setOn(v);
+    if (!userId) return toggleLocal(game.id, data, e.key, v);
     try {
       await toggleEntry(supabaseBrowser(), data, e.key, v);
       start(() => router.refresh());
@@ -112,7 +124,7 @@ export default function EntryPage({ game, data, sectionId, entryKey, userId, gam
         ) : null}
         <div className="gacts">
           <button type="button" className={`btn ${on ? '' : 'pri'}`} aria-pressed={on} onClick={toggle}>
-            {on ? 'Collected: undo' : userId ? 'Mark collected' : 'Sign in to track'}
+            {on ? 'Collected: undo' : 'Mark collected'}
           </button>
           <ShareButton title={`${e.name} location · ${game.name}`} path={`/games/${game.id}/compendium/${e.key}`} />
           {e.mine && userId ? (

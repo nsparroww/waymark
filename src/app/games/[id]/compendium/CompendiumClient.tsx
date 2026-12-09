@@ -1,11 +1,12 @@
 'use client';
 /* eslint-disable @next/next/no-img-element -- pictures are user uploads served straight from Supabase storage */
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { toggleEntry, type CompData } from '@/lib/compendium';
-import { slug } from '@/lib/format';
+import { localCollected, moveLocalToAccount, toggleLocal } from '@/lib/localComp';
+import { keySlug } from '@/lib/format';
 import MapView, { type GameMap } from '@/components/MapView';
 import EntryEditor, { type EditEntry } from '@/components/EntryEditor';
 import { mediaUrl } from '@/lib/media';
@@ -23,6 +24,17 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
   const [filter, setFilter] = useState<'all' | 'missing' | 'got'>('all');
   const [err, setErr] = useState('');
   const [collected, setCollected] = useState(() => new Set(data.collected));
+  // not signed in: what was collected in this browser; signed in: move those ticks into the account
+  useEffect(() => {
+    if (!signedIn) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage, read after hydration
+      setCollected(localCollected(game.id, data));
+      return;
+    }
+    moveLocalToAccount(supabaseBrowser(), game.id, data).then((moved) => {
+      if (moved.length) setCollected((c) => new Set([...c, ...moved]));
+    });
+  }, [signedIn, game.id, data]);
   const col = data.sections.find((s) => s.id === sec);
   const [showMap, setShowMap] = useState(true);
   const [sub, setSub] = useState('');
@@ -62,6 +74,7 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
       else n.delete(key);
       return n;
     });
+    if (!signedIn) return toggleLocal(game.id, data, key, on);
     try {
       await toggleEntry(supabaseBrowser(), data, key, on);
       start(() => router.refresh());
@@ -92,7 +105,7 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
     const f = new FormData(form);
     const name = String(f.get('name') || '').trim();
     if (!name) return setErr('Give the entry a name');
-    const base = slug(name).slice(0, 56) || 'entry';
+    const base = keySlug(name).slice(0, 56) || 'entry';
     let key = base,
       i = 2;
     while (data.entries[key]) key = base + '-' + i++;
@@ -139,7 +152,7 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
     <div className="wrap" style={{ paddingBlock: '20px 0' }} aria-busy={pending}>
       {!signedIn ? (
         <p className="note" style={{ marginTop: 0 }}>
-          <Link href={login}>Sign in</Link> to track what you have collected and to add entries.
+          What you collect is saved in this browser. <Link href={login}>Sign in</Link> to keep it on every device and to add entries.
         </p>
       ) : null}
       {err ? (
@@ -154,27 +167,25 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
               <button key={s.id} type="button" className="chip" aria-pressed={s.id === sec} style={{ ['--c' as string]: s.color }} onClick={() => { setSec(s.id); setQ(''); setSub(''); stopPicking(); }}>
                 <i />
                 {s.name}&nbsp;
-                <span style={{ opacity: 0.75 }}>{signedIn ? `${s.entries.filter((e) => collected.has(e.key)).length}/${s.entries.length}` : s.entries.length}</span>
+                <span style={{ opacity: 0.75 }}>{`${s.entries.filter((e) => collected.has(e.key)).length}/${s.entries.length}`}</span>
               </button>
             ))}
           </div>
           <div className="ctool">
             <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${col?.name || ''}`} aria-label="Search entries" />
-            {signedIn ? (
-              <div className="seg" role="group" aria-label="Filter">
-                {(
-                  [
-                    ['all', 'All'],
-                    ['missing', 'Missing'],
-                    ['got', 'Collected'],
-                  ] as const
-                ).map(([k, l]) => (
-                  <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                    {l}
-                  </button>
-                ))}
-              </div>
-            ) : null}
+            <div className="seg" role="group" aria-label="Filter">
+              {(
+                [
+                  ['all', 'All'],
+                  ['missing', 'Missing'],
+                  ['got', 'Collected'],
+                ] as const
+              ).map(([k, l]) => (
+                <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+                  {l}
+                </button>
+              ))}
+            </div>
           </div>
           {col && (col.totals[sub] || (!sub && col.totals[''])) ? (
             <p className="totline">
@@ -244,7 +255,7 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
                   {showMap ? 'Hide map' : 'Show map'}
                 </button>
               </div>
-              {showMap ? <MapView map={gameMap} pins={mapPins} isFound={signedIn ? (k) => collected.has(k) : undefined} toggleFound={signedIn ? (k) => void toggle(k) : undefined} /> : null}
+              {showMap ? <MapView map={gameMap} pins={mapPins} isFound={(k) => collected.has(k)} toggleFound={(k) => void toggle(k)} /> : null}
             </div>
           ) : null}
           <div className="egrid">
@@ -329,15 +340,9 @@ export default function CompendiumClient({ game, data, userId, initialSection, g
                       </p>
                     )}
                     <div className="foot">
-                      {signedIn ? (
-                        <button type="button" className={`btn sm ${on ? '' : 'pri'}`} aria-pressed={on} onClick={() => toggle(e.key)}>
-                          {on ? 'Collected: undo' : 'Mark collected'}
-                        </button>
-                      ) : (
-                        <Link className="btn sm" href={login}>
-                          Sign in to track
-                        </Link>
-                      )}
+                      <button type="button" className={`btn sm ${on ? '' : 'pri'}`} aria-pressed={on} onClick={() => toggle(e.key)}>
+                        {on ? 'Collected: undo' : 'Mark collected'}
+                      </button>
                       {e.mine ? (
                         <button type="button" className="btn sm" onClick={() => setEditing({ ...e })}>
                           Edit

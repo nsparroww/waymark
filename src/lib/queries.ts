@@ -2,12 +2,22 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { GuideListItem, GuideType } from './types';
 import { TYPES } from './format';
+import { expandQuery, matchesAny } from './aliases';
 
 export const GUIDE_LIST =
   'id,title,type,summary,like_count,updated_at,version,check_count,section_count,pin_count,has_splits,author_name,author:profiles(username),game:games(id,name,art,cover_url)';
 
 export const isType = (t: unknown): t is GuideType => typeof t === 'string' && t in TYPES;
 const clean = (q: string) => q.replace(/[%,()*\\]/g, ' ').trim().slice(0, 80);
+
+/** Ids of games whose name matches a query, short names included ("gta 6", "botw"), best first. */
+export async function matchGameIds(sb: SupabaseClient, raw: string): Promise<string[]> {
+  const q = clean(raw);
+  if (!q) return [];
+  const { data } = await sb.from('games').select('id,name,series').order('name').limit(2000);
+  const qs = expandQuery(q, data || []);
+  return (data || []).filter((g) => matchesAny(g.name, qs)).map((g) => g.id);
+}
 
 export async function listGuides(
   sb: SupabaseClient,
@@ -18,8 +28,7 @@ export async function listGuides(
   if (isType(o.type)) query = query.eq('type', o.type);
   const q = clean(o.q || '');
   if (q) {
-    const { data: gs } = await sb.from('games').select('id').ilike('name', `%${q}%`).limit(50);
-    const ids = (gs || []).map((g) => g.id);
+    const ids = (await matchGameIds(sb, q)).slice(0, 50);
     query = query.or(`title.ilike.%${q}%${ids.length ? `,game_id.in.(${ids.join(',')})` : ''}`);
   }
   query = o.sort === 'new' ? query.order('updated_at', { ascending: false }) : query.order('like_count', { ascending: false }).order('updated_at', { ascending: false });

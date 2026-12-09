@@ -1,5 +1,5 @@
 // A guide's top-level parts ("# Mission name"), each with its own page for search engines.
-import { slug } from './format';
+import { isChapter, slug } from './format';
 
 export type Mission = { title: string; slug: string; body: string; steps: number };
 
@@ -14,6 +14,11 @@ export function missions(body: string): Mission[] {
     const m = !box && t.match(/^#\s+(.+)$/);
     if (m) {
       const title = m[1].replace(/@(entry|pin|tag)\([^)]*\)/g, '').trim();
+      if (isChapter(title)) {
+        // "# Chapter 1" groups the missions after it; it has no page of its own
+        cur = null;
+        continue;
+      }
       let s = slug(title) || 'part',
         n = 2;
       while (out.some((x) => x.slug === s)) s = (slug(title) || 'part') + '-' + n++;

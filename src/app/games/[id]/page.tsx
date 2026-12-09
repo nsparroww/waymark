@@ -13,6 +13,9 @@ import type { Game } from '@/lib/types';
 import { startPlaythrough } from '@/app/play/actions';
 import { continueReading, latestForGame } from '@/lib/hub';
 import { mediaUrl } from '@/lib/media';
+import { render } from '@/lib/format';
+import type { GuideDoc } from '@/lib/types';
+import { LocalContinueButton, LocalProgressCard, type LocalGuide } from './LocalProgress';
 
 export async function generateMetadata(props: PageProps<'/games/[id]'>): Promise<Metadata> {
   const { id } = await props.params;
@@ -49,6 +52,15 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
   const my100 = drafts?.filter((d) => d.type === 'complete').sort((a, b) => b.check_count - a.check_count)[0];
   const total = Object.keys(comp.entries).length;
   const pct = total ? Math.round((comp.collected.length / total) * 100) : 0;
+  // not signed in: the steps of the game's guides, so this browser's ticks can say where to pick up
+  let localGuides: LocalGuide[] = [];
+  if (!user && all.length) {
+    const { data: bodies } = await sb.from('guides').select('id,title,body,pins,images,map,game_id').in('id', all.slice(0, 5).map((x) => x.id));
+    localGuides = ((bodies || []) as GuideDoc[]).map((d) => {
+      const r = render(d);
+      return { id: d.id, title: d.title, checks: r.checks, text: r.checkText };
+    });
+  }
   return (
     <>
       <JsonLd
@@ -98,15 +110,22 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
             </p>
           ) : null}
           <div className="gacts">
+            {cont[0] ? (
+              <Link className="btn pri" href={`/guides/${cont[0].g.id}#next`}>
+                Continue the walkthrough · {cont[0].done}/{cont[0].total}
+              </Link>
+            ) : !user ? (
+              <LocalContinueButton guides={localGuides} />
+            ) : null}
             {my100 ? (
-              <Link className="btn pri" href={`/play/${my100.id}`}>
+              <Link className={`btn ${cont[0] ? '' : 'pri'}`} href={`/play/${my100.id}`}>
                 Continue your 100% playthrough
               </Link>
             ) : (
               <form action={startPlaythrough}>
                 <input type="hidden" name="game" value={g.id} />
                 <input type="hidden" name="type" value="complete" />
-                <button className="btn pri" type="submit">
+                <button className={`btn ${cont[0] ? '' : 'pri'}`} type="submit">
                   Start a 100% playthrough
                 </button>
               </form>
@@ -166,9 +185,7 @@ export default async function GamePage(props: PageProps<'/games/[id]'>) {
                 )}
               </>
             ) : (
-              <p className="mute small">
-                <Link href={`/login?next=/games/${g.id}`}>Sign in</Link> to track what you have collected and continue guides where you left off.
-              </p>
+              <LocalProgressCard gameId={g.id} guides={localGuides} entries={comp.entries} linked={comp.linked} />
             )}
           </div>
           <Link className="hub-card hub-map" href={`/games/${g.id}/map`}>

@@ -23,7 +23,13 @@ export default async function SearchPage(props: PageProps<'/search'>) {
   const sb = await supabaseServer();
   const [res, { data: game }] = await Promise.all([searchAll(sb, raw, gameId), gameId ? sb.from('games').select('id,name').eq('id', gameId).maybeSingle() : Promise.resolve({ data: null })]);
   const q = res.q;
+  const hl = [...new Set(res.qs.join(' ').split(' '))].join(' ');
   const total = res.games.length + res.guides.length + res.steps.length + res.entries.length;
+  // nothing found: offer the guides people can read right now
+  const { data: fallback } =
+    q.length >= 2 && !total
+      ? await sb.from('guides').select('id,title,game:games(name)').eq('status', 'published').order('updated_at', { ascending: false }).limit(6)
+      : { data: null };
   return (
     <div className="wrap srch">
       <form className="srch-f" action="/search" role="search">
@@ -41,9 +47,26 @@ export default async function SearchPage(props: PageProps<'/search'>) {
       {q.length < 2 ? (
         <p className="mute">Type at least two letters. Search covers game names, guide titles, every step in every guide, and every compendium entry with its map pin.</p>
       ) : !total ? (
-        <p className="mute">
-          Nothing found for “{q}”. Is it a game? <Link href="/requests">Request it</Link> so a writer picks it up.
-        </p>
+        <>
+          <p className="mute">
+            Nothing found for “{q}”. Short names work too, like “gta 6” or “botw”. Is it a game? <Link href="/requests">Request it</Link> so a writer picks it up.
+          </p>
+          {fallback?.length ? (
+            <section>
+              <h2>Guides you can read now</h2>
+              <ul className="srch-l">
+                {fallback.map((g) => (
+                  <li key={g.id}>
+                    <Link className="srch-t" href={`/guides/${g.id}`}>
+                      {g.title}
+                    </Link>
+                    <div className="mute small">{(g.game as unknown as { name: string } | null)?.name}</div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </>
       ) : (
         <>
           {res.entries.length ? (
@@ -53,14 +76,14 @@ export default async function SearchPage(props: PageProps<'/search'>) {
                 {res.entries.map((e) => (
                   <li key={e.gameId + e.key}>
                     <Link className="srch-t" href={`/games/${e.gameId}/compendium/${e.key}`}>
-                      <Mark text={e.name} q={q} />
+                      <Mark text={e.name} q={hl} />
                     </Link>
                     <div className="mute small">
                       {[gameId ? '' : e.game, e.section, e.sub].filter(Boolean).join(' · ')}
                       {e.where ? (
                         <>
                           {' · '}
-                          <Mark text={e.where} q={q} />
+                          <Mark text={e.where} q={hl} />
                         </>
                       ) : null}
                     </div>
@@ -81,7 +104,7 @@ export default async function SearchPage(props: PageProps<'/search'>) {
                 {res.steps.map((s) => (
                   <li key={s.gid + s.cid}>
                     <Link className="srch-t" href={`/guides/${s.gid}#${s.cid}`}>
-                      <Mark text={s.text} q={q} />
+                      <Mark text={s.text} q={hl} />
                     </Link>
                     <div className="mute small">{[s.guide, s.section].filter(Boolean).join(' · ')}</div>
                   </li>
@@ -96,7 +119,7 @@ export default async function SearchPage(props: PageProps<'/search'>) {
                 {res.guides.map((g) => (
                   <li key={g.id}>
                     <Link className="srch-t" href={`/guides/${g.id}`}>
-                      <Mark text={g.title} q={q} />
+                      <Mark text={g.title} q={hl} />
                     </Link>
                     <div className="mute small">{g.game}</div>
                   </li>
@@ -111,7 +134,7 @@ export default async function SearchPage(props: PageProps<'/search'>) {
                 {res.games.map((g) => (
                   <li key={g.id}>
                     <Link className="srch-t" href={`/games/${g.id}`}>
-                      <Mark text={g.name} q={q} />
+                      <Mark text={g.name} q={hl} />
                     </Link>
                     {g.series ? <div className="mute small">{g.series}</div> : null}
                   </li>
