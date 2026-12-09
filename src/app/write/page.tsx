@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { currentUser } from '@/lib/supabase/server';
+import { canReview } from '@/lib/review';
 import Editor, { type Draft } from './Editor';
 
 export const metadata: Metadata = { title: 'Write a guide' };
@@ -33,5 +34,5 @@ export default async function WritePage(props: PageProps<'/write'>) {
       initial = { game: g.game_id, newGame: '', type: g.type, title: g.title, summary: g.summary, body: g.body, pins: g.pins || [], images: g.images || {}, map: g.map, setup: g.setup || {} };
     }
   }
-  return <Editor games={games || []} userId={user.id} initial={initial} mode={mode} editId={mode === 'edit' ? edit : undefined} forkTitle={mode === 'fork' ? initial?.title : undefined} gameParam={gameParam} />;
+  return <Editor games={games || []} userId={user.id} paid={await canReview(sb, user.id)} initial={initial} mode={mode} editId={mode === 'edit' ? edit : undefined} forkTitle={mode === 'fork' ? initial?.title : undefined} gameParam={gameParam} />;
 }

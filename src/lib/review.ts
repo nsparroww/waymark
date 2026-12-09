@@ -2,6 +2,7 @@ import 'server-only';
 // "Review my guide": an AI read-through of a guide that tells the writer where it could improve.
 // Suggestions only. Nothing here changes the guide; the writer applies fixes themselves.
 import Anthropic from '@anthropic-ai/sdk';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { GuideType } from './types';
 
 export type ReviewKind = 'typo' | 'grammar' | 'clarity' | 'missing' | 'structure' | 'accuracy' | 'style';
@@ -96,6 +97,16 @@ const SCHEMA = {
 };
 
 export class ReviewError extends Error {}
+
+/** AI review is for paying members (and admins). False until migration 20261209000500 has run, except for admins. */
+export async function canReview(sb: SupabaseClient, userId: string): Promise<boolean> {
+  const { data, error } = await sb.from('profiles').select('is_admin, is_paid').eq('id', userId).maybeSingle();
+  if (error) {
+    const { data: p } = await sb.from('profiles').select('is_admin').eq('id', userId).maybeSingle();
+    return !!p?.is_admin;
+  }
+  return !!(data?.is_paid || data?.is_admin);
+}
 
 export async function reviewGuide(input: { title: string; type: string; gameName: string; body: string }): Promise<Review> {
   if (!process.env.ANTHROPIC_API_KEY) throw new ReviewError('AI review is not switched on for the site yet.');

@@ -1179,3 +1179,4 @@ html[data-sd=down] .scrolljump{opacity:0;pointer-events:none}
 .gs-colors button[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
 .gs-acts{display:flex;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid var(--line);position:sticky;bottom:-16px;background:var(--bg);padding-bottom:4px}
 @media(max-width:640px){.gs-colors{max-width:none}.gs-row:has(.gs-colors){grid-template-columns:minmax(0,1fr) auto}.gs-row:has(.gs-colors) .gs-colors{grid-column:1/-1}}
+.rv-lock{border:1px dashed var(--line);border-radius:12px;padding:12px 14px}
