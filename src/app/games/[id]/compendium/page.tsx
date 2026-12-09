@@ -1,5 +1,6 @@
 import { itemsOnly } from '@/lib/trophies';
-import { bothNames, shortGame } from '@/lib/seo';
+import { abs, bothNames, breadcrumbs, shortGame } from '@/lib/seo';
+import JsonLd from '@/components/JsonLd';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -31,6 +32,12 @@ export default async function CompendiumPage(props: PageProps<'/games/[id]/compe
     pc = total ? Math.round((got / total) * 100) : 0;
   return (
     <>
+      <JsonLd
+        data={[
+          breadcrumbs([[game.name, `/games/${game.id}`], ['Compendium', `/games/${game.id}/compendium`]]),
+          { '@type': 'CollectionPage', name: `${game.name} collectibles`, url: abs(`/games/${game.id}/compendium`), about: { '@type': 'VideoGame', name: game.name, url: abs(`/games/${game.id}`) } },
+        ]}
+      />
       <section className="ghead">
         <div className="wrap">
           <div className="crumb">
