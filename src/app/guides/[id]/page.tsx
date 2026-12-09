@@ -11,6 +11,7 @@ import { currentUser, supabaseServer } from '@/lib/supabase/server';
 import { loadCompendium } from '@/lib/compendium';
 import GuideReader from './GuideReader';
 import PostUpdate from '@/components/PostUpdate';
+import DeleteGuideButton from '@/components/DeleteGuideButton';
 import { fmtDate, withinDays } from '@/lib/format';
 import type { GuideDoc, GuideType } from '@/lib/types';
 
@@ -100,8 +101,13 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
       ) : null}
       {g.status === 'draft' ? (
         <div className="draftbar">
-          <div className="wrap">
-            <b>Draft.</b> Only you can see this guide. <Link href={`/play/${g.id}`}>Continue in Play mode</Link>
+          <div className="wrap draftbar-row">
+            <span>
+              <b>Draft.</b> Only you can see this guide. <Link href={`/play/${g.id}`}>Continue in Play mode</Link>
+            </span>
+            <span className="draftbar-b">
+              <DeleteGuideButton id={g.id} title={g.title} gameId={g.game_id} published={false} />
+            </span>
           </div>
         </div>
       ) : mine ? (
@@ -115,6 +121,7 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
               <Link className="btn sm pri" href={`/play/${g.id}`}>
                 Continue in Play mode
               </Link>
+              <DeleteGuideButton id={g.id} title={g.title} gameId={g.game_id} published={g.status === 'published'} />
             </span>
           </div>
         </div>
