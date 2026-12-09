@@ -138,15 +138,29 @@ const joinBody = (body: string, add: string) => {
   return (b ? b + '\n' : '') + add.replace(/\s+$/, '') + '\n';
 };
 
-/** Appends ready-made markup lines (a step, a heading, a warning…). */
-export async function appendLines(id: string, text: string, stepPins?: Pin[]): Promise<PlayResult> {
+/** Where Play mode puts new lines: before body line `line` of the body the author was looking at
+ *  (`expect`), or at the end when there is no `at` or the line is past the end. */
+export type InsertAt = { line: number; expect: string } | null;
+const STALE = 'The guide changed in another tab, so it was reloaded. Try again.';
+const norm = (t: string) => String(t || '').replace(/\s+$/, '');
+/** The guide is still the one the author was looking at (always true when adding at the end). */
+const fresh = (g: Draft, at?: InsertAt) => !at || norm(g.body) === norm(String(at.expect));
+const putLines = (body: string, add: string, at?: InsertAt) => {
+  const line = Math.floor(Number(at?.line));
+  if (!at || !Number.isFinite(line) || line >= body.split('\n').length) return joinBody(body, add);
+  return replaceLines(body, Math.max(0, line), Math.max(0, line), add.replace(/\s+$/, ''));
+};
+
+/** Appends ready-made markup lines (a step, a heading, a warning…), or inserts them at `at`. */
+export async function appendLines(id: string, text: string, stepPins?: Pin[], at?: InsertAt): Promise<PlayResult> {
   const { sb, user } = await currentUser();
   if (!user) return { error: 'Your session ended. Sign in again.' };
   const g = await myGuide(sb, user.id, id);
   if (!g) return { error: 'Draft not found.' };
   const add = String(text || '').slice(0, 20_000);
   if (!add.trim()) return { error: 'Nothing to add.' };
-  const body = joinBody(g.body, add);
+  if (!fresh(g, at)) return { error: STALE, body: g.body, pins: g.pins || [] };
+  const body = putLines(g.body, add, at);
   const err = await saveBody(sb, g, body, undefined, stepPins);
   return err ? { error: err } : { body, pins: g.pins || [] };
 }
@@ -157,8 +171,7 @@ export async function editBody(id: string, expect: string, next: string, stepPin
   if (!user) return { error: 'Your session ended. Sign in again.' };
   const g = await myGuide(sb, user.id, id);
   if (!g) return { error: 'Draft not found.' };
-  const norm = (t: string) => String(t || '').replace(/\s+$/, '');
-  if (norm(g.body) !== norm(expect)) return { error: 'The guide changed in another tab, so it was reloaded. Try again.', body: g.body, pins: g.pins || [] };
+  if (norm(g.body) !== norm(expect)) return { error: STALE, body: g.body, pins: g.pins || [] };
   const body = norm(next) + '\n';
   const err = await saveBody(sb, g, body, undefined, stepPins);
   return err ? { error: err } : { body, pins: g.pins || [] };
@@ -172,8 +185,7 @@ export async function placeImage(id: string, expect: string, key: string, path: 
   const g = await myGuide(sb, user.id, id);
   if (!g) return { error: 'Draft not found.' };
   if (!/^[\w-]{1,40}$/.test(key) || !path.startsWith(user.id + '/') || path.length > 200) return { error: 'Bad image.' };
-  const norm = (t: string) => String(t || '').replace(/\s+$/, '');
-  if (norm(g.body) !== norm(expect)) return { error: 'The guide changed in another tab, so it was reloaded. Try again.', body: g.body };
+  if (norm(g.body) !== norm(expect)) return { error: STALE, body: g.body };
   const cap = String(caption || '').replace(/[\][()\n]/g, ' ').trim().slice(0, 140);
   const line = `![${cap}](img:${key})`;
   const n = g.body.split('\n').length;
@@ -257,12 +269,14 @@ async function addEntries(sb: SupabaseClient, gameId: string, sectionId: string,
   return { entries, createdKeys: [...created.keys()], newEntries: [...created.values()] };
 }
 
-/** Adds a compendium entry and the guide step that collects it. */
-export async function addCollectible(id: string, input: { section: string; name: string; subcategory?: string; location: string; note: string; unverified: boolean; x?: number | null; y?: number | null }): Promise<PlayResult & { added?: string; keys?: string[]; reused?: boolean }> {
+/** Adds a compendium entry and the guide step that collects it (at the end, or at `at`). */
+export async function addCollectible(id: string, input: { section: string; name: string; subcategory?: string; location: string; note: string; unverified: boolean; x?: number | null; y?: number | null }, at?: InsertAt): Promise<PlayResult & { added?: string; keys?: string[]; reused?: boolean }> {
   const { sb, user } = await currentUser();
   if (!user) return { error: 'Your session ended. Sign in again.' };
   const g = await myGuide(sb, user.id, id);
   if (!g) return { error: 'Draft not found.' };
+  // checked before the entry is made, so a stale insert leaves nothing behind
+  if (!fresh(g, at)) return { error: STALE, body: g.body, pins: g.pins || [] };
   const c: NoteCollectible = { ...parseCollectible(String(input.name || ''), !!input.unverified), location: String(input.location || '').trim().slice(0, 200), note: String(input.note || '').trim().slice(0, 300) };
   if (!c.name) return { error: 'Name the collectible.' };
   const sec = await sectionFor(sb, g.game_id, String(input.section || ''));
@@ -276,7 +290,7 @@ export async function addCollectible(id: string, input: { section: string; name:
     if (ok) r.newEntries = [{ ...r.entries![0], x: spot.x, y: spot.y }];
   }
   const added = collectibleStep({ ...c, name: r.entries![0].name }, r.entries![0].key);
-  const body = joinBody(g.body, added);
+  const body = putLines(g.body, added, at);
   const err = await saveBody(sb, g, body);
   if (err) return { error: err };
   revalidatePath(`/games/${g.game_id}/compendium`);
@@ -315,12 +329,13 @@ export async function addImage(id: string, key: string, path: string, caption: s
   return err ? { error: err } : { body, images, added };
 }
 
-/** Converts pasted shorthand notes and appends them; collectibles go into the chosen section. */
-export async function pasteNotes(id: string, notes: string, section: string): Promise<PlayResult & { added?: string; keys?: string[] }> {
+/** Converts pasted shorthand notes and appends (or inserts) them; collectibles go into the chosen section. */
+export async function pasteNotes(id: string, notes: string, section: string, at?: InsertAt): Promise<PlayResult & { added?: string; keys?: string[] }> {
   const { sb, user } = await currentUser();
   if (!user) return { error: 'Your session ended. Sign in again.' };
   const g = await myGuide(sb, user.id, id);
   if (!g) return { error: 'Draft not found.' };
+  if (!fresh(g, at)) return { error: STALE, body: g.body, pins: g.pins || [] };
   const parsed = parseNotes(String(notes || '').slice(0, 60_000));
   const items = parsed.lines.filter((l): l is { collectible: NoteCollectible } => typeof l !== 'string' && !!l.collectible.name).map((l) => l.collectible);
   let entries: NewEntry[] = [];
@@ -344,7 +359,7 @@ export async function pasteNotes(id: string, notes: string, section: string): Pr
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   if (!added) return { error: 'Nothing to add.' };
-  const body = joinBody(g.body, added);
+  const body = putLines(g.body, added, at);
   const err = await saveBody(sb, g, body);
   if (err) return { error: err };
   if (items.length) revalidatePath(`/games/${g.game_id}/compendium`);
