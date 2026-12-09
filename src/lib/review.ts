@@ -98,7 +98,7 @@ const SCHEMA = {
 
 export class ReviewError extends Error {}
 
-/** AI review is for paying members (and admins). False until migration 20261209000400 has run, except for admins. */
+/** AI review is for paying members (and admins). False until migration 20261209000500 has run, except for admins. */
 export async function canReview(sb: SupabaseClient, userId: string): Promise<boolean> {
   const { data, error } = await sb.from('profiles').select('is_admin, is_paid').eq('id', userId).maybeSingle();
   if (error) {
