@@ -1066,3 +1066,14 @@ html[data-sd=down] .scrolljump{opacity:0;pointer-events:none}
 .doc{padding-bottom:84px}
 }
 @media(max-width:859px) and (prefers-reduced-motion:reduce){.top,.mstrip,.fab,.scrolljump{transition:none}}
+/* Play mode: add above or below an existing step */
+.bedit-add{display:flex;gap:6px;flex-wrap:wrap}
+.bedit-add .btn{flex:1;min-height:40px;justify-content:center}
+.insmark{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;padding:8px 10px;border:2px dashed var(--blaze);border-radius:10px;background:color-mix(in srgb,var(--blaze) 8%,transparent);scroll-margin:120px}
+.insmark span{display:grid;gap:1px}
+.insmark b{color:var(--blaze-ink);font-size:14px}
+.insmark small{color:var(--mute);font-size:12.5px}
+.insmark .linkbtn{white-space:nowrap;font-size:13px}
+.insbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px max(10px,calc((100% - 860px)/2 + 10px)) 0;font-size:13.5px}
+.insbar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.insbar b{color:var(--blaze-ink)}

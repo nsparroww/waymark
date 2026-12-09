@@ -25,7 +25,7 @@ import type { MapPin } from '@/components/MapView';
 import { isStepPin, newPinId, pinLabel, STEP_COLOR } from '@/lib/steppins';
 import ShotInbox, { loadShots, type Shot } from './ShotInbox';
 import GuideOptions from './GuideOptions';
-import { addCollectible, addImage, createEntry, appendLines, editBody, pasteNotes, placeEntry, publishDraft, unpublishGuide, deleteGuide, renameDraft, setGameMap, undoLast, type NewEntry, type PlayResult } from '../actions';
+import { addCollectible, addImage, createEntry, appendLines, editBody, pasteNotes, placeEntry, publishDraft, unpublishGuide, deleteGuide, renameDraft, setGameMap, undoLast, type InsertAt, type NewEntry, type PlayResult } from '../actions';
 
 type Mode = 'mission' | 'step' | 'collect' | 'warn' | 'tip' | 'note' | 'photo' | 'paste' | 'map';
 type Undo = { text: string; keys?: string[]; imageKey?: string; label: string };
@@ -108,6 +108,7 @@ export default function PlayClient({
     anchor.current = { sel, off, ratio: max > 0 ? scrollY / max : 0 };
     setEditMode((v) => !v);
     setOpenBlock(null);
+    setInsertAt(null);
     setMode(null);
   };
   useLayoutEffect(() => {
@@ -120,7 +121,9 @@ export default function PlayClient({
       scrollTo({ top: scrollY + box.top - a.off, behavior: 'instant' });
     } else scrollTo({ top: a.ratio * (document.documentElement.scrollHeight - innerHeight), behavior: 'instant' });
   }, [editMode]);
-  const [openBlock, setOpenBlock] = useState<{ i: number; insert?: boolean } | null>(null);
+  const [openBlock, setOpenBlock] = useState<{ i: number } | null>(null);
+  // in edit mode: new things from the bar below go before block `insertAt` (past the end: at the end)
+  const [insertAt, setInsertAt] = useState<number | null>(null);
   const [draft, setDraft] = useState<Editable | null>(null);
   const [editingEntry, setEditingEntry] = useState<EditEntry | null>(null);
   const [checking, setChecking] = useState(false);
@@ -210,10 +213,10 @@ export default function PlayClient({
     const gap = end.getBoundingClientRect().bottom - (dock.getBoundingClientRect().top - 14);
     if (Math.abs(gap) > 2) scrollBy({ top: gap, behavior: 'instant' });
   }, []);
-  const scrollEnd = () => {
+  const scrollEnd = useCallback(() => {
     stickUntil.current = Date.now() + 1600;
     for (const t of [0, 60, 180, 400, 700, 1100, 1500]) setTimeout(stickToEnd, t);
-  };
+  }, [stickToEnd]);
   useLayoutEffect(() => {
     stickToEnd();
   });
@@ -237,8 +240,16 @@ export default function PlayClient({
     };
   }, [stickToEnd]);
 
-  function apply(res: PlayResult, u?: Undo) {
+  const blocks = useMemo(() => splitBlocks(body), [body]);
+
+  function apply(res: PlayResult, u?: Undo, inPlace = false) {
     if (res.error) {
+      // the guide changed elsewhere: show it as it is now, and pick the spot again
+      if (res.body !== undefined) {
+        setBody(res.body);
+        setInsertAt(null);
+      }
+      if (res.pins) setGpins(res.pins);
       toast(res.error);
       return false;
     }
@@ -247,9 +258,25 @@ export default function PlayClient({
     if (res.pins) setGpins(res.pins);
     if (res.sections?.length) setSections((s) => [...s, ...res.sections!.map((x) => ({ ...x, totals: {}, mine: true }))]);
     if (res.entries?.length) setEntries((e) => [...e.filter((x) => !res.entries!.some((n) => n.key === x.key)), ...res.entries!]);
+    // undo only takes things off the end of the guide, so an insert in the middle is changed in Edit instead
+    if (inPlace) return true;
     if (u) setUndo((s) => [...s.slice(-19), u]);
     scrollEnd();
     return true;
+  }
+
+  /** Where the next addition goes: undefined for the end of the guide. */
+  function insertArg(): InsertAt | undefined {
+    const b = insertAt == null ? undefined : blocks[insertAt];
+    return b ? { line: b.start, expect: body } : undefined;
+  }
+  /** After an insert, the next one goes below it, so several in a row stay in order. */
+  function inserted(added: string, what: string) {
+    if (insertAt == null) return;
+    const n = Math.max(1, splitBlocks(added).length);
+    setInsertAt(insertAt + n);
+    toast(`${what}. The next one goes below it.`);
+    setTimeout(() => document.querySelector('.insmark')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80);
   }
 
   function open(m: Mode) {
@@ -282,6 +309,7 @@ export default function PlayClient({
     if (!t) return;
     setBusy(true);
     let keepFocus = true;
+    const at = insertArg();
     try {
       if (mode === 'collect' || (mode === 'step' && toComp)) {
         const section = col.section === '__new' ? col.newSection.trim() : col.section;
@@ -292,8 +320,8 @@ export default function PlayClient({
           return;
         }
         setSheetErr('');
-        const res = await addCollectible(guide.id, { section, name: t, subcategory: col.sub, location: col.location, note: col.note, unverified: unv, x: spot?.x ?? null, y: spot?.y ?? null });
-        if (apply(res, res.added ? { text: res.added, keys: res.keys, label: 'collectible' } : undefined)) {
+        const res = await addCollectible(guide.id, { section, name: t, subcategory: col.sub, location: col.location, note: col.note, unverified: unv, x: spot?.x ?? null, y: spot?.y ?? null }, at);
+        if (apply(res, res.added ? { text: res.added, keys: res.keys, label: 'collectible' } : undefined, !!at)) {
           const sid = res.sections?.[0]?.id || (col.section === '__new' ? sections.find((s) => s.name.toLowerCase() === section.toLowerCase())?.id : col.section);
           if (sid) {
             localStorage.setItem(SEC_KEY, sid);
@@ -307,14 +335,16 @@ export default function PlayClient({
           const secName = sid ? sections.find((s) => s.id === sid)?.name || section : section;
           setAgain({ name: bumpName(t) || '', label: col.sub.trim() || secName });
           toast(res.reused ? 'Already in the compendium, linked this step to it' : `Added to the compendium${res.entries?.[0]?.unverified ? ' (unverified)' : ''}`);
+          if (res.added) inserted(res.added, res.reused ? 'Linked to the entry already in the compendium' : 'Added to the compendium');
         }
       } else if (mode === 'paste') {
         const section = col.section === '__new' ? col.newSection.trim() || 'Collectibles' : sections.find((s) => s.id === col.section)?.name || 'Collectibles';
-        const res = await pasteNotes(guide.id, t, section);
-        if (apply(res, res.added ? { text: res.added, keys: res.keys, label: 'pasted notes' } : undefined)) {
+        const res = await pasteNotes(guide.id, t, section, at);
+        if (apply(res, res.added ? { text: res.added, keys: res.keys, label: 'pasted notes' } : undefined, !!at)) {
           setText('');
           setMode(null);
           toast(`Notes added${res.entries?.length ? `, ${res.entries.length} collectible${res.entries.length === 1 ? '' : 's'} in the compendium` : ''}`);
+          if (res.added) inserted(res.added, 'Notes added');
         }
       } else {
         let add = markup(mode, t);
@@ -324,8 +354,9 @@ export default function PlayClient({
           add += ` @pin(${pid})`;
           stepPins = [...gpins.filter(isStepPin), { id: pid, x: spot.x, y: spot.y, cat: 'step', label: pinLabel(add) }];
         }
-        const res = await appendLines(guide.id, add, stepPins);
-        if (apply(res, { text: add, label: MODES.find((x) => x.k === mode)!.label.toLowerCase() })) {
+        const res = await appendLines(guide.id, add, stepPins, at);
+        if (apply(res, { text: add, label: MODES.find((x) => x.k === mode)!.label.toLowerCase() }, !!at)) {
+          inserted(add, `${MODES.find((x) => x.k === mode)!.label} added`);
           setText('');
           setUnv(false);
           setSpot(null);
@@ -340,7 +371,6 @@ export default function PlayClient({
     }
   }
 
-  const blocks = useMemo(() => splitBlocks(body), [body]);
   useEffect(() => {
     loadShots(game.id).then(setShots);
   }, [game.id]);
@@ -359,9 +389,10 @@ export default function PlayClient({
     return m;
   }, [entries]);
 
-  function startEdit(i: number, insert = false) {
-    setOpenBlock({ i, insert });
-    const d: Editable = insert ? { kind: 'step', text: '', unverified: false, done: false, entries: [], level: 1, box: 'warn', image: '', pins: [] } : toEditable(blocks[i]);
+  function startEdit(i: number) {
+    setOpenBlock({ i });
+    setInsertAt(null);
+    const d: Editable = toEditable(blocks[i]);
     setDraft(d);
     const p = d.pins?.length ? gpins.find((x) => x.id === d.pins![0]) : null;
     setStepSpot(p ? { x: p.x, y: p.y } : null);
@@ -379,6 +410,7 @@ export default function PlayClient({
     }
     setBody(res.body!);
     setUndo([]);
+    setInsertAt(null);
     toast(msg);
     return true;
   }
@@ -402,8 +434,8 @@ export default function PlayClient({
     const markupText = fromEditable(d);
     if (!draft.text.trim() && draft.kind !== 'photo') return toast('Type something, or use Delete.');
     const b = blocks[openBlock.i];
-    const next = openBlock.insert ? replaceLines(body, b ? b.end : body.split('\n').length, b ? b.end : body.split('\n').length, markupText) : replaceLines(body, b.start, b.end, markupText);
-    if (await saveBody(next, openBlock.insert ? 'Added' : 'Saved', changed ? stepPins : undefined)) {
+    const next = replaceLines(body, b.start, b.end, markupText);
+    if (await saveBody(next, 'Saved', changed ? stepPins : undefined)) {
       setOpenBlock(null);
       setDraft(null);
     }
@@ -420,7 +452,7 @@ export default function PlayClient({
   }
 
   async function deleteBlock() {
-    if (!openBlock || openBlock.insert) return;
+    if (!openBlock) return;
     const b = blocks[openBlock.i];
     const e = toEditable(b);
     const mineEntries = e.entries.map((k) => entries.find((x) => x.key === k)).filter((x): x is NewEntry => !!x);
@@ -510,6 +542,7 @@ export default function PlayClient({
     const res = await undoLast(guide.id, last.text, last.keys, last.imageKey);
     setBusy(false);
     if (apply(res)) {
+      setInsertAt(null);
       setUndo((s) => s.slice(0, -1));
       if (last.keys?.length) setEntries((e) => e.filter((x) => !last.keys!.includes(x.key)));
       toast(`Removed the last ${last.label}`);
@@ -574,6 +607,33 @@ export default function PlayClient({
       collect: p.lines.length - s.length,
     };
   }, [mode, text]);
+
+  /** From a step's editor: the bar below now adds before block `i` instead of at the end. */
+  function addAt(i: number) {
+    setOpenBlock(null);
+    setDraft(null);
+    setMode(null);
+    setInsertAt(i);
+    setTimeout(() => document.querySelector('.insmark')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80);
+  }
+  const short = (b?: (typeof blocks)[number]) => {
+    if (!b) return '';
+    const t = b.kind === 'photo' ? toEditable(b).text || 'the photo' : toEditable(b).text.replace(/\s+/g, ' ');
+    return t.length > 44 ? t.slice(0, 42).trimEnd() + '…' : t;
+  };
+  const insWhere = insertAt == null ? '' : insertAt > 0 ? `below “${short(blocks[insertAt - 1])}”` : `above “${short(blocks[0])}”`;
+  const insMark =
+    insertAt != null ? (
+      <div className="insmark" role="status">
+        <span>
+          <b>New steps go here</b>
+          <small>Use Step, Compendium or any button below</small>
+        </span>
+        <button type="button" className="linkbtn" onClick={() => setInsertAt(null)}>
+          Back to the end
+        </button>
+      </div>
+    ) : null;
 
   const current = MODES.find((m) => m.k === mode);
   const needsSection = mode === 'collect' || (mode === 'step' && toComp) || (mode === 'paste' && (pastePreview?.collect || 0) > 0);
@@ -658,12 +718,13 @@ export default function PlayClient({
         {editMode ? (
           <div className="blist">
             <p className="mute small" style={{ margin: '0 0 6px' }}>
-              Tap anything to change it, move it or delete it.
+              Tap anything to change it, move it, delete it, or add something above or below it.
             </p>
             {blocks.map((b, i) => {
-              const isOpen = openBlock?.i === i && !openBlock.insert;
+              const isOpen = openBlock?.i === i;
               return (
                 <div key={b.start + ':' + b.raw.slice(0, 20)} data-bi={i}>
+                  {insertAt === i ? insMark : null}
                   {isOpen && draft ? (
                     <BlockEditor
                       draft={draft}
@@ -686,7 +747,8 @@ export default function PlayClient({
                       onDelete={deleteBlock}
                       onUp={i > 0 ? () => move(i, -1) : undefined}
                       onDown={i < blocks.length - 1 ? () => move(i, 1) : undefined}
-                      onInsert={() => startEdit(i, true)}
+                      onAddAbove={() => addAt(i)}
+                      onAddBelow={() => addAt(i + 1)}
                     />
                   ) : (
                     <button type="button" className={'brow k-' + b.kind} onClick={() => startEdit(i)}>
@@ -694,30 +756,10 @@ export default function PlayClient({
                       <span className="brow-v doc" dangerouslySetInnerHTML={{ __html: blockHtml[i] }} />
                     </button>
                   )}
-                  {openBlock?.insert && openBlock.i === i && draft ? (
-                    <BlockEditor
-                      draft={draft}
-                      setDraft={setDraft}
-                      busy={busy}
-                      isNew
-                      linked={draft.entries.map((k) => entries.find((x) => x.key === k)).filter((x): x is NewEntry => !!x)}
-                      allEntries={entries}
-                      sections={sections}
-                      onCreateEntry={newEntryFor}
-                      secKey={SEC_KEY}
-                      onEditEntry={(e) => setEditingEntry(e)}
-                      map={gmap}
-                      knownTags={r.tags}
-                      mapPins={mapPins}
-                      spot={stepSpot}
-                      onSpot={setStepSpot}
-                      onSave={saveBlock}
-                      onCancel={() => setOpenBlock(null)}
-                    />
-                  ) : null}
                 </div>
               );
             })}
+            {insertAt != null && insertAt >= blocks.length ? insMark : null}
             {!blocks.length ? <p className="mute">Nothing written yet.</p> : null}
           </div>
         ) : (
@@ -749,6 +791,16 @@ export default function PlayClient({
       </div>
 
       <div className="playdock">
+        {insertAt != null && editMode ? (
+          <div className="insbar">
+            <span>
+              Adding <b>{insWhere}</b>
+            </span>
+            <button type="button" className="linkbtn" onClick={() => setInsertAt(null)}>
+              Cancel
+            </button>
+          </div>
+        ) : null}
         {mode && current ? (
           <form className="sheet" onSubmit={submit}>
             <div className="sheet-h">
@@ -1081,7 +1133,6 @@ function BlockEditor({
   draft,
   setDraft,
   busy,
-  isNew,
   imageSrc,
   linked,
   allEntries = [],
@@ -1094,7 +1145,8 @@ function BlockEditor({
   onDelete,
   onUp,
   onDown,
-  onInsert,
+  onAddAbove,
+  onAddBelow,
   map,
   mapPins = [],
   spot,
@@ -1111,7 +1163,6 @@ function BlockEditor({
   draft: Editable;
   setDraft: (d: Editable) => void;
   busy: boolean;
-  isNew?: boolean;
   imageSrc?: string;
   linked: NewEntry[];
   allEntries?: NewEntry[];
@@ -1125,7 +1176,9 @@ function BlockEditor({
   onDelete?: () => void;
   onUp?: () => void;
   onDown?: () => void;
-  onInsert?: () => void;
+  /** the bar below then adds new steps or compendium items above (or below) this one */
+  onAddAbove?: () => void;
+  onAddBelow?: () => void;
 }) {
   const set = (p: Partial<Editable>) => setDraft({ ...draft, ...p });
   const multi = draft.kind === 'warn' || draft.kind === 'text';
@@ -1138,17 +1191,7 @@ function BlockEditor({
         onSave();
       }}
     >
-      {isNew ? (
-        <select value={draft.kind} onChange={(e) => set({ kind: e.target.value as Editable['kind'] })} aria-label="What to insert">
-          <option value="step">Step</option>
-          <option value="mission">Mission</option>
-          <option value="warn">Missable</option>
-          <option value="tip">Tip</option>
-          <option value="text">Text</option>
-        </select>
-      ) : (
-        <b className="brow-k">{KIND_LABEL[draft.kind]}</b>
-      )}
+      <b className="brow-k">{KIND_LABEL[draft.kind]}</b>
       {draft.kind === 'photo' && imageSrc ? <img className="bedit-img" src={imageSrc} alt="" /> : null}
       {multi ? (
         <textarea autoFocus rows={4} value={draft.text} onChange={(e) => set({ text: e.target.value })} />
@@ -1232,13 +1275,18 @@ function BlockEditor({
           Cancel
         </button>
         <button type="submit" className="btn sm pri" disabled={busy}>
-          {busy ? 'Saving…' : isNew ? 'Insert' : 'Save'}
+          {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
-      {onInsert ? (
-        <button type="button" className="linkbtn" style={{ justifySelf: 'start', paddingLeft: 0 }} onClick={onInsert}>
-          + Insert something below this
-        </button>
+      {onAddAbove || onAddBelow ? (
+        <div className="bedit-add">
+          <button type="button" className="btn sm" onClick={onAddAbove} disabled={busy}>
+            ＋ Add above
+          </button>
+          <button type="button" className="btn sm" onClick={onAddBelow} disabled={busy}>
+            ＋ Add below
+          </button>
+        </div>
       ) : null}
     </form>
   );
