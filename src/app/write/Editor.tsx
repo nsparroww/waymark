@@ -398,7 +398,7 @@ export default function Editor({
             </button>
             {mode === 'edit' && editId ? (
               <button type="button" className="btn danger-t" onClick={remove} disabled={busy}>
-                Delete guide
+                🗑 Delete guide
               </button>
             ) : null}
             <button type="button" className="btn pri" onClick={publish} disabled={busy}>

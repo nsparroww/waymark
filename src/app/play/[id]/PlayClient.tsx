@@ -719,8 +719,8 @@ export default function PlayClient({
                 Back to draft
               </button>
             )}
-            <button type="button" className="linkbtn danger-t" onClick={removeGuide} disabled={busy}>
-              Delete guide
+            <button type="button" className="btn danger-t" onClick={removeGuide} disabled={busy}>
+              🗑 Delete guide
             </button>
             <span className={'ph-status' + (status === 'draft' ? ' draft' : '')} title={status === 'draft' ? 'Only you can see this guide' : 'Readers see every change right away'}>
               <i aria-hidden="true" />
