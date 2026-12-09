@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { currentUser, supabaseServer } from '@/lib/supabase/server';
 import { loadCompendium } from '@/lib/compendium';
+import { cleanWhere } from '@/lib/entries';
 import EntryPage from './EntryPage';
 
 export async function generateMetadata(props: PageProps<'/games/[id]/compendium/[key]'>): Promise<Metadata> {
@@ -18,7 +19,7 @@ export async function generateMetadata(props: PageProps<'/games/[id]/compendium/
   if (!g || !e) return { title: 'Not found' };
   return {
     title: `${e.name} location in ${shortGame(g.name)}`,
-    description: `Where to find ${e.name} in ${bothNames(g.name)}${e.location ? `: ${e.location}` : ''}.${e.note ? ' ' + e.note : ''}`.slice(0, 300),
+    description: `Where to find ${e.name} in ${bothNames(g.name)}${cleanWhere(e.location) ? `: ${cleanWhere(e.location)}` : ''}.${e.note ? ' ' + e.note : ''}`.slice(0, 300),
     alternates: { canonical: `/games/${id}/compendium/${key}` },
   };
 }

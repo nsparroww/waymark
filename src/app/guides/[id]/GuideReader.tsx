@@ -117,6 +117,33 @@ export default function GuideReader({
     toastTimer.current = setTimeout(() => setToastMsg(''), 2600);
   }, []);
 
+  // --- phones: the header and the bottom bar step aside while the reader scrolls down, and come back on the way up
+  useEffect(() => {
+    const root = document.documentElement;
+    let last = scrollY;
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const y = scrollY;
+        const max = (document.scrollingElement || root).scrollHeight - innerHeight;
+        const d = y - last;
+        if (y < 120 || y > max - 40) delete root.dataset.sd;
+        else if (d > 8) root.dataset.sd = 'down';
+        else if (d < -8) delete root.dataset.sd;
+        else return;
+        last = y;
+      });
+    };
+    addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(raf);
+      delete root.dataset.sd;
+    };
+  }, []);
+
   // --- load local state; move anonymous ticks into the account after sign-in
   useEffect(() => {
     // Browser-only storage can only be read after hydration.
@@ -159,6 +186,7 @@ export default function GuideReader({
   // route filters (28): collectibles only, hide done, edition tags; saved per guide in this browser
   const [filt, setFilt] = useState<Filt>(NO_FILT);
   const [showFilt, setShowFilt] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   useEffect(() => {
     const f = ls.get<Filt | null>('wm:filt:' + guide.id, null);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage, read after hydration
@@ -795,25 +823,6 @@ export default function GuideReader({
                 ✓ I&apos;ve done up to…
               </button>
             ) : null}
-            <button type="button" className="btn sm hide-s" onClick={() => print()}>
-              ⎙ Print / PDF
-            </button>
-            {r.splits.length && r.toc.length ? (
-              <button
-                type="button"
-                className="btn sm"
-                aria-pressed={runFollow}
-                title="Each time you split, scroll to the part of the guide named like the next segment"
-                onClick={() => {
-                  const v = !runFollow;
-                  setRunFollow(v);
-                  runFollowRef.current = v;
-                  ls.set('wm:runfollow', v);
-                }}
-              >
-                Route follows splits: {runFollow ? 'on' : 'off'}
-              </button>
-            ) : null}
             {r.tricks.length ? (
               <button type="button" className="btn sm" onClick={() => setTrickList(true)}>
                 ⚡ Tricks · {r.tricks.length}
@@ -822,45 +831,6 @@ export default function GuideReader({
             {r.missables.length ? (
               <button type="button" className="btn sm missbtn" onClick={() => setMissList(true)}>
                 ⚠ Missables · {r.missables.length}
-              </button>
-            ) : null}
-            <button type="button" className="btn sm" aria-pressed={liked} onClick={toggleLike}>
-              {likeLabel}
-            </button>
-            {r.checks.length ? (
-              <button
-                type="button"
-                className="btn sm"
-                aria-pressed={follow}
-                title="Scroll to the next step each time you tick one"
-                onClick={() => {
-                  const f = !follow;
-                  setFollow(f);
-                  ls.set('wm:follow', f);
-                  if (f) goNext();
-                }}
-              >
-                Follow along: {follow ? 'on' : 'off'}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="btn sm"
-              onClick={() => {
-                setSpoil(!spoil);
-                ls.set('wm:spoil', spoil ? 'hide' : 'show');
-              }}
-            >
-              {spoil ? 'Hide spoilers' : 'Show all spoilers'}
-            </button>
-            {published ? <ShareButton className="btn sm" title={guide.title} path={`/guides/${guide.id}`} /> : null}
-            {published && doneCount > 0 ? (
-              <ShareButton className="btn sm" label="Share my progress" title={pct >= 100 ? `I finished ${guide.title} 100%` : `I’m ${pct}% through ${guide.title}`} path={`/guides/${guide.id}?p=${pct}${troCount ? `&t=${troCount}` : ''}`} />
-            ) : null}
-            {published ? <EmbedButton className="btn sm" path={`/embed/guide/${guide.id}`} height={240} what={guide.title} /> : null}
-            {r.checks.length ? (
-              <button type="button" className="btn sm" onClick={clearTicks}>
-                Clear my ticks
               </button>
             ) : null}
             {meta.isMine ? (
@@ -872,13 +842,7 @@ export default function GuideReader({
                   Edit guide
                 </Link>
               </>
-            ) : (
-              published ? (
-                <button type="button" className="btn sm" onClick={() => setGuideFix(true)}>
-                  Suggest a correction
-                </button>
-              ) : null
-            )}
+            ) : null}
             {showTro ? (
               <button type="button" className="btn sm" onClick={() => setTroOpen(true)}>
                 🏆 Trophies · {troCount}/{troTotal}
@@ -889,7 +853,77 @@ export default function GuideReader({
                 <span dangerouslySetInnerHTML={{ __html: BOOKSM }} /> Compendium{signedIn ? ` ${compCount}/${entryKeys.length}` : ''}
               </Link>
             ) : null}
+            <button type="button" className="btn sm" aria-expanded={showMore} onClick={() => setShowMore(!showMore)}>
+              {showMore ? 'Less' : 'More'} <span aria-hidden="true">{showMore ? '▴' : '▾'}</span>
+            </button>
           </div>
+          {showMore ? (
+            <div className="tools moretools">
+              {r.checks.length ? (
+                <button
+                  type="button"
+                  className="btn sm"
+                  aria-pressed={follow}
+                  title="Scroll to the next step each time you tick one"
+                  onClick={() => {
+                    const f = !follow;
+                    setFollow(f);
+                    ls.set('wm:follow', f);
+                    if (f) goNext();
+                  }}
+                >
+                  Follow along: {follow ? 'on' : 'off'}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => {
+                  setSpoil(!spoil);
+                  ls.set('wm:spoil', spoil ? 'hide' : 'show');
+                }}
+              >
+                {spoil ? 'Hide spoilers' : 'Show all spoilers'}
+              </button>
+              <button type="button" className="btn sm" aria-pressed={liked} onClick={toggleLike}>
+                {likeLabel}
+              </button>
+              {published ? <ShareButton className="btn sm" title={guide.title} path={`/guides/${guide.id}`} /> : null}
+              {published && doneCount > 0 ? (
+                <ShareButton className="btn sm" label="Share my progress" title={pct >= 100 ? `I finished ${guide.title} 100%` : `I’m ${pct}% through ${guide.title}`} path={`/guides/${guide.id}?p=${pct}${troCount ? `&t=${troCount}` : ''}`} />
+              ) : null}
+              {published ? <EmbedButton className="btn sm" path={`/embed/guide/${guide.id}`} height={240} what={guide.title} /> : null}
+              <button type="button" className="btn sm hide-s" onClick={() => print()}>
+                ⎙ Print / PDF
+              </button>
+              {r.splits.length && r.toc.length ? (
+                <button
+                  type="button"
+                  className="btn sm"
+                  aria-pressed={runFollow}
+                  title="Each time you split, scroll to the part of the guide named like the next segment"
+                  onClick={() => {
+                    const v = !runFollow;
+                    setRunFollow(v);
+                    runFollowRef.current = v;
+                    ls.set('wm:runfollow', v);
+                  }}
+                >
+                  Route follows splits: {runFollow ? 'on' : 'off'}
+                </button>
+              ) : null}
+              {r.checks.length ? (
+                <button type="button" className="btn sm" onClick={clearTicks}>
+                  Clear my ticks
+                </button>
+              ) : null}
+              {!meta.isMine && published ? (
+                <button type="button" className="btn sm" onClick={() => setGuideFix(true)}>
+                  Suggest a correction
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {showFilt ? (
             <div className="filters" role="group" aria-label="Filter the steps">
               {isRun ? null : (
@@ -907,7 +941,7 @@ export default function GuideReader({
                 else if (how === 'only') next[t] = 'hide';
                 else delete next[t];
                 return (
-                  <button key={t} type="button" className="chip" aria-pressed={!!how} onClick={() => setF({ ...filt, tags: next })} title="Tap to switch: only these steps, hide these steps, all steps">
+                  <button key={t} type="button" className="chip" aria-pressed={!!how} onClick={() => setF({ ...filt, tags: next })} title={`${r.legend.find((k) => k.tag === t)?.text ?? t}. Tap to switch: only these steps, hide these steps, all steps`}>
                     {how === 'only' ? `${t} only` : how === 'hide' ? `Hide ${t}` : t}
                   </button>
                 );
@@ -918,6 +952,16 @@ export default function GuideReader({
                 </button>
               ) : null}
               <span className="mute small">{filtOn ? `${shownCount} of ${r.checks.length} steps shown` : r.tags.length ? 'Tags: tap once for only, twice to hide.' : ''}</span>
+              {r.legend.length ? (
+                <dl className="keylist">
+                  {r.legend.map((k) => (
+                    <div key={k.mark}>
+                      <dt>{k.mark}</dt>
+                      <dd>{k.text}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
             </div>
           ) : null}
         </div>

@@ -76,3 +76,24 @@ export function nextCount(list: Countable[], totals: Record<string, Totals>, sec
 export function stripCount(name: string): string {
   return name.replace(/\s*[(\[]?#?\s*\d+\s*(?:\/|of)\s*\d+\s*[)\]]?\s*$/i, '').replace(/^\s*#?\d+\s*(?:\/|of)\s*\d+\s*[-–:.]?\s*/i, '').trim() || name;
 }
+
+/**
+ * A "Where" with a hand-typed count in it ("2/26", "Mandy’s House (3/18)") loses the count: the
+ * number belongs to the entry, not to its location. A Where that is only a count becomes empty.
+ */
+export function cleanWhere(where: string | null | undefined): string {
+  const w = String(where ?? '').trim();
+  if (!w) return '';
+  if (/^[(\[]?#?\s*\d+\s*(?:\/|of)\s*\d+\s*[)\]]?$/i.test(w)) return '';
+  return w
+    .replace(/\s*[-–—,]?\s*[(\[]?#?\s*\d+\s*\/\s*\d+\s*[)\]]?\s*$/, '')
+    .replace(/^[(\[]?#?\s*\d+\s*\/\s*\d+\s*[)\]]?\s*[-–—:,.]?\s*/, '')
+    .trim();
+}
+
+/** The number in a Where that is only a count ("4/26" → 4): the author's own numbering for the entry. */
+export function whereNum(where: string | null | undefined): number | null {
+  const m = String(where ?? '').trim().match(/^[(\[]?#?\s*(\d+)\s*(?:\/|of)\s*\d+\s*[)\]]?$/i);
+  const n = m ? Number(m[1]) : 0;
+  return n > 0 && n < 100000 ? n : null;
+}
