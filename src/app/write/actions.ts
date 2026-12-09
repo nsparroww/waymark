@@ -5,6 +5,7 @@ import { currentUser } from '@/lib/supabase/server';
 import { guideStats, slug } from '@/lib/format';
 import { isType } from '@/lib/queries';
 import type { GuideDoc, MapSpec, Pin } from '@/lib/types';
+import { cleanSetup, type GuideSetup } from '@/lib/setup';
 
 export type SaveInput = {
   editId?: string;
@@ -17,6 +18,7 @@ export type SaveInput = {
   pins: Pin[];
   images: Record<string, string>;
   map: MapSpec | null;
+  setup?: GuideSetup | null;
 };
 
 const cleanPins = (pins: Pin[]): Pin[] =>
@@ -56,18 +58,29 @@ export async function saveGuide(input: SaveInput): Promise<{ id?: string; error?
   if (input.map?.kind === 'builtin') map = { kind: 'builtin', name: 'hollowmere', height: 640 };
   else if (input.map?.kind === 'image' && typeof input.map.src === 'string') map = { kind: 'image', src: input.map.src.slice(0, 400), height: Math.round(Math.min(4000, Math.max(100, Number(input.map.height) || 640))) };
   const pins = map ? cleanPins(input.pins) : [];
-  const doc: GuideDoc = { id: input.editId || 'new', game_id: gameId, title, body: String(input.body), pins, images, map };
-  const row = { game_id: gameId, type: input.type, title, summary: String(input.summary || '').trim().slice(0, 400), body: doc.body, pins, images, map, ...guideStats(doc) };
+  const setup = cleanSetup(input.setup);
+  const doc: GuideDoc = { id: input.editId || 'new', game_id: gameId, title, body: String(input.body), pins, images, map, setup };
+  const row: Record<string, unknown> = { game_id: gameId, type: input.type, title, summary: String(input.summary || '').trim().slice(0, 400), body: doc.body, pins, images, map, setup, ...guideStats(doc) };
+  // before the setup migration runs, save everything else rather than fail
+  const noSetupCol = (e: { message: string } | null) => !!e && /setup/.test(e.message) && /column|schema/i.test(e.message);
 
   if (input.editId) {
-    const { error } = await sb.from('guides').update(row).eq('id', input.editId).eq('author_id', user.id);
+    let { error } = await sb.from('guides').update(row).eq('id', input.editId).eq('author_id', user.id);
+    if (noSetupCol(error)) {
+      delete row.setup;
+      ({ error } = await sb.from('guides').update(row).eq('id', input.editId).eq('author_id', user.id));
+    }
     if (error) return { error: error.message };
     revalidatePath(`/guides/${input.editId}`);
     pingSearch([`/guides/${input.editId}`, `/games/${gameId}`]);
     return { id: input.editId };
   }
-  const { data, error } = await sb.from('guides').insert(row).select('id').single();
-  if (error) return { error: error.message };
+  let { data, error } = await sb.from('guides').insert(row).select('id').single();
+  if (noSetupCol(error)) {
+    delete row.setup;
+    ({ data, error } = await sb.from('guides').insert(row).select('id').single());
+  }
+  if (error || !data) return { error: error?.message || 'Could not save the guide.' };
   revalidatePath('/');
   pingSearch([`/guides/${data.id}`, `/games/${gameId}`]);
   return { id: data.id };

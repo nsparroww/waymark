@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element -- cover art from the games table, sized by CSS */
+import { partPlural, type GuideSetup } from '@/lib/setup';
 import { continueReading } from '@/lib/hub';
 import Link from 'next/link';
 import { currentUser } from '@/lib/supabase/server';
@@ -41,6 +42,8 @@ export default async function Home(props: PageProps<'/'>) {
   // the featured guide: the most helpful one with real content in it
   const feat = q || type ? null : [...guides].sort((a, b) => b.like_count - a.like_count || b.check_count - a.check_count)[0] || null;
   const featArt = feat?.game?.cover_url ? mediaUrl(feat.game.cover_url) : '';
+  // what the writer calls a section (Guide setup); '*' so this works before the setup column exists
+  const featSetup = feat ? ((await sb.from('guides').select('*').eq('id', feat.id).maybeSingle()).data?.setup as GuideSetup | undefined) : undefined;
 
   return (
     <>
@@ -90,7 +93,7 @@ export default async function Home(props: PageProps<'/'>) {
                   </span>
                   {feat.section_count > 1 ? (
                     <span>
-                      <b>{feat.section_count}</b> missions
+                      <b>{feat.section_count}</b> {partPlural(featSetup).toLowerCase()}
                     </span>
                   ) : null}
                   {feat.like_count ? (
