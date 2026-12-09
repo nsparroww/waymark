@@ -81,8 +81,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 Games
               </Link>
               {profile ? (
+                <Link href={`/u/${profile.username}`} className="who" aria-label={`Your page: signed in as ${profile.username}`} title={`Signed in as ${profile.username}`}>
+                  <span className="whoav" aria-hidden="true">{profile.username.slice(0, 1).toUpperCase()}</span>
+                  <span className="whoname hide-s">{profile.username}</span>
+                </Link>
+              ) : null}
+              {profile ? (
                 <form action="/auth/signout" method="post" style={{ display: 'inline' }}>
-                  <span className="who hide-s">{profile.username}</span>
                   <button className="linkbtn" type="submit" aria-label="Sign out" title="Sign out">
                     <span className="hide-xs">Sign out</span>
                     <svg className="show-xs" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

@@ -43,6 +43,7 @@ export default async function AuthorPage(props: PageProps<'/u/[name]'>) {
         </span>
         <div>
           <h1 style={{ margin: 0 }}>{p.username}</h1>
+          {user?.id === p.id ? <p className="youare">You&apos;re signed in as <b>{p.username}</b>. That&apos;s your username.</p> : null}
           <p className="mute" style={{ margin: '2px 0 0' }}>
             {list.length} guide{list.length === 1 ? '' : 's'} · {finds ?? 0} compendium find{finds === 1 ? '' : 's'} · on HundroRun since {fmtDate(p.created_at)}
           </p>
