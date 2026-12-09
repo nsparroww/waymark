@@ -8,6 +8,7 @@ import { mountMap } from '@/lib/map-dom';
 import { mountSplits } from '@/lib/splits-dom';
 import { lssToSplits } from '@/lib/livesplit';
 import { saveGuide } from './actions';
+import { deleteGuide } from '../play/actions';
 import GamePicker, { type PickGame } from '@/components/GamePicker';
 import { mediaUrl } from '@/lib/media';
 import type { EntryInfo, GuideDoc, GuideType, MapSpec, Pin } from '@/lib/types';
@@ -295,6 +296,21 @@ export default function Editor({
     router.refresh();
   }
 
+  // the same delete as in Play mode, so authors who write here can find it
+  async function remove() {
+    if (!editId) return;
+    if (!confirm(`Delete “${d.title || 'this guide'}” for good?\n\nReaders will lose it, with their ticks and comments. This cannot be undone.\nCompendium entries you added stay in the compendium.`)) return;
+    setErr('');
+    setBusy(true);
+    const res = await deleteGuide(editId);
+    if (res.error) {
+      setBusy(false);
+      return setErr(res.error);
+    }
+    router.replace(`/games/${res.gameId || d.game}`);
+    router.refresh();
+  }
+
   const TB = ['Section', 'Sub-heading', 'Bold', 'Checklist', 'Spoiler', 'Inline spoiler', 'Tip', 'Missable', 'Key', 'Canon', 'Theory', 'Splits', 'Run card', 'Trick', 'LiveSplit file', 'Image', 'Map pin', 'Compendium link'] as const;
   function tool(k: (typeof TB)[number]) {
     if (k === 'Section') ins('# ', 'Chapter title', '', true);
@@ -348,6 +364,11 @@ export default function Editor({
                 }}
               >
                 {sure ? 'Tap again to discard' : 'Start over'}
+              </button>
+            ) : null}
+            {mode === 'edit' && editId ? (
+              <button type="button" className="btn danger-t" onClick={remove} disabled={busy}>
+                Delete guide
               </button>
             ) : null}
             <button type="button" className="btn pri" onClick={publish} disabled={busy}>
