@@ -39,10 +39,21 @@ function loadLeaflet() {
   return loading;
 }
 
-/** The map's pixel space at its deepest zoom: real tiles, or a virtual size for a single image. */
+/** Tile sets upscaled from a smaller original: past this zoom they show only upscaler blur, so zoom stops there.
+ *  Keyed by tile folder, so tiling a sharper image (a new folder) lifts the cap by itself. */
+const SHARP_ZOOM: Record<string, number> = {
+  '/maps/gta-vi-leonida': 4, // the official Leonida map upscaled 4x
+};
+
+/** The map's pixel space at its deepest zoom: real tiles, or a virtual size for a single image.
+ *  `top` is the deepest zoom the reader may go to. */
 function space(map: GameMap) {
-  if (map.tiles && map.width && map.heightPx && map.maxZoom != null) return { W: map.width, H: map.heightPx, z: map.maxZoom, tiled: true };
-  return { W: 2048, H: Math.round((2048 * map.height) / 1000), z: 3, tiled: false };
+  if (map.tiles && map.width && map.heightPx && map.maxZoom != null) {
+    const z = map.maxZoom;
+    return { W: map.width, H: map.heightPx, z, top: Math.min(z, SHARP_ZOOM[map.tiles] ?? z), tiled: true };
+  }
+  // a single image: past its own detail it only gets blurrier
+  return { W: 2048, H: Math.round((2048 * map.height) / 1000), z: 3, top: 5, tiled: false };
 }
 
 const pinHtml = (color: string, found: boolean, n = 1) =>
@@ -106,8 +117,7 @@ export default function MapView({ map, pins, onPlace, placed, isFound, toggleFou
     const s = st.current;
     loadLeaflet().then((L) => {
       if (dead || !el.current) return;
-      const { W, H, z, tiled } = space(map);
-      const top = tiled ? z : z + 2; // past the image's own detail it only gets blurrier
+      const { W, H, z, top, tiled } = space(map);
       const m = L.map(el.current, { crs: L.CRS.Simple, minZoom: -6, maxZoom: top, zoomSnap: 0.25, zoomControl: true, attributionControl: false, maxBoundsViscosity: 0.8 });
       const bounds = L.latLngBounds(m.unproject([0, H], z), m.unproject([W, 0], z));
       if (tiled) {
@@ -157,7 +167,7 @@ export default function MapView({ map, pins, onPlace, placed, isFound, toggleFou
       s.cluster = L.markerClusterGroup({
         maxClusterRadius: 44,
         showCoverageOnHover: false,
-        disableClusteringAtZoom: z,
+        disableClusteringAtZoom: top,
         spiderfyOnMaxZoom: true,
         // count items, not markers: one marker can hold several items pinned on the same spot
         iconCreateFunction: (c: { getAllChildMarkers: () => Leaflet.Marker[] }) => {
