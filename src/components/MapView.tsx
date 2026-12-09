@@ -41,9 +41,7 @@ function loadLeaflet() {
 
 /** Tile sets upscaled from a smaller original: past this zoom they show only upscaler blur, so zoom stops there.
  *  Keyed by tile folder, so tiling a sharper image (a new folder) lifts the cap by itself. */
-const SHARP_ZOOM: Record<string, number> = {
-  '/maps/gta-vi-leonida': 4, // the official Leonida map upscaled 4x
-};
+const SHARP_ZOOM: Record<string, number> = {};
 
 /** The map's pixel space at its deepest zoom: real tiles, or a virtual size for a single image.
  *  `top` is the deepest zoom the reader may go to. */

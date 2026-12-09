@@ -1,5 +1,6 @@
--- Points the GTA VI map at the sharper, AI-upscaled Leonida map that ships with the site
--- (public/maps/gta-vi-leonida: 5868 x 8192 px, 6 zoom levels of 256 px tiles).
+-- Points the GTA VI map at the Leonida map that ships with the site
+-- (public/maps/gta-vi-leonida: 5868 x 8192 px, 6 zoom levels of 256 px tiles), cut from Rockstar's
+-- official printable Leonida map (5775 x 7900, rockstargames.com/VI/media), cropped to the poster's map frame.
 -- Same image and framing as the uploaded map, so every pin stays where it was.
 update public.game_maps
 set src = '/maps/gta-vi-leonida/preview.jpg',
