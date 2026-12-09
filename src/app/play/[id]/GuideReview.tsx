@@ -125,6 +125,11 @@ export default function GuideReview({
               <b>🔒 AI review is for paying members.</b>
             </p>
             <p style={{ margin: 0 }}>An AI editor reads your whole guide and tells you where it could be better: typos, steps that are hard to follow, missing info and structure. Typos get a one-tap fix.</p>
+            <div>
+              <a className="btn pri" href="/membership">
+                Become a member
+              </a>
+            </div>
             <p className="mute small" style={{ margin: 0 }}>
               The free “✓ Check my guide” still catches spelling and common slips.
             </p>
