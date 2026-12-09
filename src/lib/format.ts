@@ -66,6 +66,8 @@ export type Rendered = {
   tricks: { id: string; name: string; level: TrickLevel | null; sec: string | null }[];
   /** every Missable box, in order, with the mission (level-1 heading) it sits in */
   missables: { id: string; text: string; sec: string | null }[];
+  /** the :::key box: what each marker (😈, ❤️…) in the steps means; each one is also a step filter */
+  legend: { mark: string; text: string; tag: string }[];
 };
 
 type Ctx = Rendered & { g: GuideDoc; entries: Record<string, EntryInfo>; cur: string | null; ids: Record<string, 1> };
@@ -73,6 +75,27 @@ type Ctx = Rendered & { g: GuideDoc; entries: Record<string, EntryInfo>; cur: st
 const TAG_RE = /@(pin|entry)\([\w-]+\)|@tag\([\w .+-]{1,30}\)/g;
 /** a step tag, such as @tag(Ultimate Edition), for readers' route filters */
 export const STEP_TAG = /@tag\(([\w .+-]{1,30})\)/g;
+
+const fold = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘]/g, "'").toLowerCase();
+
+/**
+ * A step that starts with the name of the entry it links ("Taxi @entry(taxi)") would show the
+ * name twice: once as text and once on the chip. The chip moves to the front and the repeated
+ * name goes, keeping the rest ("Lethal by Design – In Jason’s House" → chip + "In Jason’s House").
+ */
+export function leadChip(text: string, ctx: Pick<Ctx, 'entries'>): string {
+  const m = text.match(/@entry\(([\w-]+)\)/);
+  const e = m ? ctx.entries[m[1]] : undefined;
+  if (!m || !e || !e.name) return text;
+  const lead = text.match(/^\s*/)![0].length;
+  const name = e.name.trim();
+  if (!name || fold(text.slice(lead, lead + name.length)) !== fold(name)) return text;
+  const after = text.slice(lead + name.length);
+  // the name must end at a word boundary: "Taxi" must not swallow "Taxis at the rank"
+  if (after && /^[\p{L}\p{N}]/u.test(after)) return text;
+  const rest = after.replace(m[0], '').replace(/^\s*[-–—:,.]?\s*/, '').replace(/\s{2,}/g, ' ').trim();
+  return rest ? `${m[0]} ${rest}` : m[0];
+}
 
 function inl(raw: string, ctx: Ctx) {
   let s = esc(raw);
@@ -123,6 +146,23 @@ export function fmtT(s: number | null | undefined) {
 }
 export const fmtD = (d: number) => (d < 0 ? '−' : '+') + (Math.abs(d) < 60 ? Math.abs(d).toFixed(2) : fmtT(Math.abs(d)));
 
+/** Marker comparison ignores the emoji variation selector: ❤ and ❤️ are the same heart. */
+const bare = (s: string) => s.replace(/[\uFE0E\uFE0F]/g, '');
+
+/** :::key lines: "😈 Professional score for Jason or Lucia". The marker is the first word when it holds no letter or digit. */
+export function parseKey(lines: string[]): { mark: string; text: string; tag: string }[] {
+  const out: { mark: string; text: string; tag: string }[] = [];
+  for (const l of lines) {
+    const m = l.trim().match(/^(\S{1,8})\s+(?:[-–—:=]\s*)?(.+)$/u);
+    if (!m || /[\p{L}\p{N}]/u.test(m[1]) || out.some((o) => bare(o.mark) === bare(m[1]))) continue;
+    const text = m[2].trim().slice(0, 200);
+    // the filter chip: the marker and the first word of its meaning ("😈 Professional")
+    out.push({ mark: m[1], text, tag: `${m[1]} ${text.split(/\s+/)[0].replace(/[,.;:]$/, '')}`.slice(0, 30) });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
 function fx(type: string, arg: string, inner: string[], ctx: Ctx) {
   if (type === 'spoiler')
     return `<details class="spoil"><summary>${arg ? inl(arg, ctx) : 'Hidden section'}</summary><div>${block(inner, ctx, false)}</div></details>`;
@@ -135,6 +175,12 @@ function fx(type: string, arg: string, inner: string[], ctx: Ctx) {
       return `<aside class="call warn" id="${id}"><b>${CALL[type]}</b>${cite}${block(inner, ctx, false)}</aside>`;
     }
     return `<aside class="call ${type}"><b>${CALL[type]}</b>${cite}${block(inner, ctx, false)}</aside>`;
+  }
+  if (type === 'key') {
+    const rows = parseKey(inner)
+      .map((k) => `<div><dt>${esc(k.mark)}</dt><dd>${inl(k.text, ctx)}</dd></div>`)
+      .join('');
+    return `<aside class="call key"><b>${arg ? inl(arg, ctx) : 'Key'}</b><dl>${rows}</dl></aside>`;
   }
   if (type === 'run') {
     // one Key: value per line. PB: 1:23:45.67 | video link. Leaderboard: link. Anything else is shown as a field
@@ -266,12 +312,18 @@ function block(lines: string[], ctx: Ctx, top: boolean) {
         (ctx.checkTags[id] ||= []).push(tg);
         if (!ctx.tags.includes(tg)) ctx.tags.push(tg);
       }
+      const plain = bare(text);
+      for (const k of ctx.legend) {
+        if (!plain.includes(bare(k.mark))) continue;
+        (ctx.checkTags[id] ||= []).push(k.tag);
+        if (!ctx.tags.includes(k.tag)) ctx.tags.push(k.tag);
+      }
       for (const em of text.matchAll(/@entry\(([\w-]+)\)/g)) {
         (ctx.entryChecks[em[1]] ||= []).push(id);
         (ctx.checkEntries[id] ||= []).push(em[1]);
       }
       const badge = unv ? '<span class="unv" title="The author has not confirmed this yet">Unverified</span> ' : '';
-      li('ul', 'checks', `<li><label class="chk"><input type="checkbox" data-c="${id}" aria-label="Done"><span>${badge}${inl(text, ctx)}</span></label></li>`);
+      li('ul', 'checks', `<li><label class="chk"><input type="checkbox" data-c="${id}" aria-label="Done"><span>${badge}${inl(leadChip(text, ctx), ctx)}</span></label></li>`);
       continue;
     }
     if ((m = t.match(/^[-*]\s+(.+)$/))) {
@@ -314,12 +366,24 @@ export function render(g: GuideDoc, entries: Record<string, EntryInfo> = {}): Re
     run: null,
     tricks: [],
     missables: [],
+    legend: [],
     cur: null,
     ids: {},
   };
-  ctx.html = block(String(g.body || '').split(/\r?\n/), ctx, true);
-  const { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, checkTags, tags, sec, splits, run, tricks, missables } = ctx;
-  return { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, checkTags, tags, sec, splits, run, tricks, missables };
+  const lines = String(g.body || '').split(/\r?\n/);
+  // the key is read first, so steps above it are tagged too
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^:::\s*key\b/i.test(lines[i].trim())) continue;
+    const inner: string[] = [];
+    for (i++; i < lines.length && !/^:::\s*$/.test(lines[i].trim()); i++) inner.push(lines[i]);
+    for (const k of parseKey(inner)) if (!ctx.legend.some((o) => bare(o.mark) === bare(k.mark))) ctx.legend.push(k);
+  }
+  ctx.html = block(lines, ctx, true);
+  // key filters come first, in the key's order, then the author's own @tags
+  const keyTags = ctx.legend.map((k) => k.tag).filter((t) => ctx.tags.includes(t));
+  ctx.tags = [...keyTags, ...ctx.tags.filter((t) => !keyTags.includes(t))];
+  const { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, checkTags, tags, sec, splits, run, tricks, missables, legend } = ctx;
+  return { html, toc, checks, checkText, pinChecks, entryChecks, checkEntries, checkTags, tags, sec, splits, run, tricks, missables, legend };
 }
 
 /** Stats stored with a guide so lists never need the body. */

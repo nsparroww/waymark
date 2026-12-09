@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COMP_COLORS, render } from './format';
 import type { EntryInfo, GuideDoc } from './types';
-import { applyCounts, cleanTotals, entryFields, type Totals } from './entries';
+import { applyCounts, cleanTotals, cleanWhere, entryFields, whereNum, type Totals } from './entries';
 
 export type CompSection = { id: string; kind: 'items' | 'trophies'; name: string; position: number; color: string; mine: boolean; totals: Totals; entries: (EntryInfo & { mine: boolean })[] };
 export type Link = { gid: string; title: string; cid: string; text: string };
@@ -30,13 +30,18 @@ export async function loadCompendium(sb: SupabaseClient, gameId: string, userId?
   for (const e of ents || []) {
     const s = byId.get(e.section_id);
     if (!s) continue;
-    rows.push({ id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: s.id, sectionName: s.name, color: s.color, unverified: !!e.unverified, x: e.map_x ?? null, y: e.map_y ?? null, ...entryFields(e), mine: !!userId && e.created_by === userId });
+    rows.push({ id: e.id, key: e.key, name: e.name, category: e.category, location: cleanWhere(e.location), note: e.note, sectionId: s.id, sectionName: s.name, color: s.color, unverified: !!e.unverified, x: e.map_x ?? null, y: e.map_y ?? null, ...entryFields(e), ...(e.num == null && whereNum(e.location) ? { num: whereNum(e.location) } : {}), mine: !!userId && e.created_by === userId });
   }
   for (const info of applyCounts(rows, Object.fromEntries(sections.map((s) => [s.id, s.totals])))) {
     const { mine, ...plain } = info;
     entries[info.key] = plain;
     byId.get(info.sectionId)!.entries.push({ ...plain, mine });
   }
+  // an empty category named like a sub-category elsewhere ("Watercraft" next to Vehicles › Watercraft) is a
+  // leftover duplicate: only the person who made it still sees it, so they can delete it
+  const subs = (s: CompSection) => new Set([...s.entries.map((e) => e.category), ...Object.keys(s.totals)].map((n) => n.trim().toLowerCase()).filter(Boolean));
+  const dupe = (s: CompSection) => s.kind === 'items' && !s.entries.length && !s.mine && sections.some((o) => o !== s && subs(o).has(s.name.trim().toLowerCase()));
+  for (let i = sections.length - 1; i >= 0; i--) if (dupe(sections[i])) sections.splice(i, 1);
   const linked: Record<string, Link[]> = {};
   if (!sections.length) return { sections, entries, linked, collected: [], manual: [], done: [] };
 

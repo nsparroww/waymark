@@ -1,3 +1,4 @@
+import { cleanWhere } from './entries';
 // Play-mode shorthand → Waymark markup.
 //   # Mission 3 – Name        heading (kept)
 //   - Drive to the marina     step (becomes a checkbox)
@@ -26,7 +27,7 @@ export function parseCollectible(text: string, unverified = false): NoteCollecti
   }
   const parts = t.split(SPLIT);
   const name = parts.shift()!.trim().slice(0, 120);
-  return { name, location: parts.join(' – ').trim().slice(0, 200), note, unverified };
+  return { name, location: cleanWhere(parts.join(' – ')).slice(0, 200), note, unverified };
 }
 
 export function parseNotes(raw: string): ParsedNotes {

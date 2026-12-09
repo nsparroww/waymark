@@ -295,7 +295,7 @@ export default function Editor({
     router.refresh();
   }
 
-  const TB = ['Section', 'Sub-heading', 'Bold', 'Checklist', 'Spoiler', 'Inline spoiler', 'Tip', 'Missable', 'Canon', 'Theory', 'Splits', 'Run card', 'Trick', 'LiveSplit file', 'Image', 'Map pin', 'Compendium link'] as const;
+  const TB = ['Section', 'Sub-heading', 'Bold', 'Checklist', 'Spoiler', 'Inline spoiler', 'Tip', 'Missable', 'Key', 'Canon', 'Theory', 'Splits', 'Run card', 'Trick', 'LiveSplit file', 'Image', 'Map pin', 'Compendium link'] as const;
   function tool(k: (typeof TB)[number]) {
     if (k === 'Section') ins('# ', 'Chapter title', '', true);
     else if (k === 'Sub-heading') ins('## ', 'Boss: Name', '', true);
@@ -305,6 +305,7 @@ export default function Editor({
     else if (k === 'Inline spoiler') ins('||', 'secret', '||');
     else if (k === 'Tip') ins('> ', 'Helpful tip', '', true);
     else if (k === 'Missable') ins(':::warn Missable\n', 'What is lost and when', '\n:::\n', true);
+    else if (k === 'Key') ins(':::key\n', '😈 Professional score\n❤️ Relationship\n💵 Cash', '\n:::\n', true);
     else if (k === 'Canon') ins(':::canon Source\n', 'What the game states', '\n:::\n', true);
     else if (k === 'Theory') ins(':::theory\n', 'Speculation, with evidence', '\n:::\n', true);
     else if (k === 'Splits') ins(':::splits Category name\n', 'Segment one | 1:00.00\nSegment two | 2:30.00', '\n:::\n', true);
@@ -542,6 +543,7 @@ export default function Editor({
                       [':::spoiler Title\ntext\n:::', 'Spoiler block'],
                       ['> text', 'Tip'],
                       [':::warn Missable\ntext\n:::', 'Missable warning'],
+                      [':::key\n😈 Professional score\n❤️ Relationship\n:::', 'Key: what the emoji in your steps mean. Readers can filter the steps by each one'],
                       [':::canon Source\ntext\n:::', 'Canon, inferred or theory label for lore'],
                       [':::splits Title\nSegment | 1:23.45\n:::', 'Speedrun splits with a live timer (times are cumulative). Name your # sections like the segments and the guide follows the run.'],
                       [':::run Any%\nCategory: Any%\nPlatform: PS5\nPB: 1:23:45.67 | video link\nLeaderboard: link\n:::', 'Run card: category, platform, version, timing, your PB and the leaderboard'],

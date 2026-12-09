@@ -1,6 +1,7 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { render } from './format';
+import { cleanWhere } from './entries';
 import type { GuideDoc } from './types';
 
 export type SearchResult = {
@@ -57,7 +58,7 @@ export async function searchAll(sb: SupabaseClient, raw: string, gameId?: string
     ]);
     const sec = new Map((secs || []).map((s) => [s.id, s.name]));
     const gn = new Map((gs || []).map((g) => [g.id, g.name]));
-    out.entries = rows.map((e) => ({ key: e.key, name: e.name, gameId: e.game_id, game: gn.get(e.game_id) || '', section: sec.get(e.section_id) || '', sub: e.category || '', where: e.location || '', onMap: e.map_x != null }));
+    out.entries = rows.map((e) => ({ key: e.key, name: e.name, gameId: e.game_id, game: gn.get(e.game_id) || '', section: sec.get(e.section_id) || '', sub: e.category || '', where: cleanWhere(e.location), onMap: e.map_x != null }));
   }
   return { q, ...out };
 }
