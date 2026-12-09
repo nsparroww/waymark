@@ -228,8 +228,10 @@ async function sectionFor(sb: SupabaseClient, gameId: string, section: string): 
 }
 
 /** Creates entries, reusing an existing one with the same name in the same section instead of duplicating it.
+ *  An entry in `fresh` is never reused: a new one with the same name is made instead (the guide already links
+ *  that one, so this is another of a repeatable collectible, such as a second basketball court).
  *  Returns one entry per item (in order) and the keys that were newly created (only those may be undone). */
-async function addEntries(sb: SupabaseClient, gameId: string, sectionId: string, items: NoteCollectible[], spot?: { x: number; y: number } | null, subcategory = '') {
+async function addEntries(sb: SupabaseClient, gameId: string, sectionId: string, items: NoteCollectible[], spot?: { x: number; y: number } | null, subcategory = '', fresh?: Set<string>) {
   const { data: taken } = await sb.from('compendium_entries').select('*').eq('game_id', gameId);
   const used = new Set((taken || []).map((r) => r.key));
   const same = new Map((taken || []).filter((r) => r.section_id === sectionId).map((r) => [r.name.trim().toLowerCase(), r]));
@@ -239,7 +241,7 @@ async function addEntries(sb: SupabaseClient, gameId: string, sectionId: string,
   for (const c of items) {
     const n = c.name.trim().toLowerCase();
     const hit = same.get(n);
-    if (hit) {
+    if (hit && !fresh?.has(hit.key)) {
       plan.push({ reuse: toEntry(hit) });
       continue;
     }
@@ -308,7 +310,9 @@ export async function createEntry(id: string, input: { section: string; name: st
   if (!c.name) return { error: 'Name the compendium entry.' };
   const sec = await sectionFor(sb, g.game_id, String(input.section || ''));
   if (typeof sec === 'string') return { error: sec };
-  const r = await addEntries(sb, g.game_id, sec.id, [c], null, String(input.subcategory || '').trim().slice(0, 60));
+  // "make a new one" in the step editor: an entry this guide already links is another spot, not the same one
+  const linked = new Set([...String(g.body || '').matchAll(/@entry\(([\w-]+)\)/g)].map((m) => m[1]));
+  const r = await addEntries(sb, g.game_id, sec.id, [c], null, String(input.subcategory || '').trim().slice(0, 60), linked);
   if (r.error) return { error: r.error };
   revalidatePath(`/games/${g.game_id}/compendium`);
   return { entry: r.entries![0], reused: !r.createdKeys!.length, sections: sec.created ? [{ id: sec.id, name: sec.name }] : [] };

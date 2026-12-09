@@ -6,7 +6,7 @@ import { guideStats, render } from '@/lib/format';
 import type { GuideDoc } from '@/lib/types';
 
 const STEP = /^(\s*[-*] \[(?: |x)\]\s+)(\?\s+)?(.+)$/i;
-const TAGS = /@(pin|entry)\([\w-]+\)|@tag\([\w .+-]{1,30}\)/g;
+const TAGS = /@(pin|entry)\([\w-]+\)|@tag\([^(),@\n]{1,30}\)/g;
 
 /**
  * The author applies a reader's new wording for a step: the step's text changes in the guide,

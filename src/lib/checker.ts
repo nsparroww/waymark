@@ -210,6 +210,30 @@ export function checkGuide({ body, entries, totals, sections, hasMap, gameName, 
     }
   });
 
+  // ---- the same compendium item linked from two steps: both show the same number (Basketball 2/100)
+  const firstLink = new Map<string, number>();
+  lines.forEach((raw, i) => {
+    if (!/^\s*[-*] \[/.test(raw)) return;
+    for (const k of new Set([...raw.matchAll(/@entry\(([\w-]+)\)/g)].map((m) => m[1]))) {
+      const at = firstLink.get(k);
+      if (at == null) {
+        firstLink.set(k, i);
+        continue;
+      }
+      const e = byKey.get(k);
+      if (!e) continue;
+      out.push({
+        id: `dup:${i}:${k}`,
+        group: 'compendium',
+        msg: `${e.name}${e.count ? ` (${e.count})` : ''} is also linked from an earlier step (“${lineText(lines[at]).trim().slice(0, 60)}”). If this is another one, unlink it here and add it to the compendium as a new entry.`,
+        quote: lineText(raw).trim(),
+        line: i,
+        entry: e.key,
+        fixes: [{ kind: 'body', label: 'Remove the link from this step', apply: onLine(i, (l) => l.replace(new RegExp(`\\s*@entry\\(${esc(k)}\\)`, 'g'), '')) }],
+      });
+    }
+  });
+
   // ---- step text vs the entry it logs
   lines.forEach((raw, i) => {
     const keys = [...raw.matchAll(/@entry\(([\w-]+)\)/g)].map((m) => m[1]);

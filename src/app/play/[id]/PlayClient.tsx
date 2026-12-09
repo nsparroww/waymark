@@ -448,6 +448,7 @@ export default function PlayClient({
     if (res.sections?.length) setSections((s) => [...s, ...res.sections!.map((x) => ({ ...x, totals: {}, mine: true }))]);
     setEntries((e) => [...e.filter((x) => x.key !== res.entry!.key), res.entry!]);
     if (res.entry.sectionId) localStorage.setItem(SEC_KEY, res.entry.sectionId);
+    if (res.reused) toast(`“${res.entry.name}” is already in the compendium, so this step links to it`);
     return res.entry;
   }
 

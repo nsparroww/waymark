@@ -27,9 +27,14 @@ export function splitBlocks(body: string): Block[] {
 
 const ENTRY = /\s*@entry\(([\w-]+)\)/g;
 const PIN = /\s*@pin\(([\w-]+)\)/g;
-const TAG = /\s*@tag\(([\w .+-]{1,30})\)/g;
-/** Step tags typed as "Ultimate Edition, PS5": letters, digits, space . + - only. */
-export const cleanTags = (raw: string) => [...new Set(raw.split(',').map((t) => t.replace(/[^\w .+-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30)).filter(Boolean))].slice(0, 6);
+const TAG = /\s*@tag\(([^(),@\n]{1,30})\)/g;
+/** Step tags typed as "Ultimate Edition, PS5, 😈 Professional": anything but brackets, @ and line breaks. */
+const clip30 = (t: string) => {
+  let o = '';
+  for (const ch of t) if ((o + ch).length <= 30) o += ch; else break;
+  return o.trim();
+};
+export const cleanTags = (raw: string) => [...new Set(raw.split(',').map((t) => clip30(t.replace(/[()@\n]/g, '').replace(/\s+/g, ' ').trim())).filter(Boolean))].slice(0, 6);
 
 export function toEditable(b: Block): Editable {
   const e: Editable = { kind: b.kind, text: b.raw.trim(), unverified: false, done: false, entries: [], level: 1, box: 'warn', image: '' };

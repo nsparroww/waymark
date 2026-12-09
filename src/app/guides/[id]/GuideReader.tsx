@@ -696,6 +696,32 @@ export default function GuideReader({
     return m;
   }, [r, activeSec]);
 
+  // --- desktop side panel (wide screens, guides on the game map): where you are and what's left here
+  const sideOn = !hasMap && !isRun && r.checks.length > 0;
+  const side = useMemo(() => {
+    if (!sideOn) return null;
+    const ids = curMission ? r.sec[curMission.id] || [] : [];
+    const left = ids.filter((c) => !done.has(c));
+    const items = left
+      .flatMap((c) => (r.checkEntries[c] || []).map((k) => ({ c, k, e: comp.entries[k] })))
+      .filter((x) => x.e)
+      .filter((x, i, a) => a.findIndex((y) => y.k === x.k) === i);
+    const at = curMission ? order.indexOf(curMission.id) : 0;
+    const miss = r.missables.find((m) => m.sec && order.indexOf(m.sec) >= at && missLeft(m.sec, done) > 0) || null;
+    return { ids, left, items, miss };
+  }, [sideOn, curMission, r.sec, r.checkEntries, r.missables, comp.entries, done, order, missLeft]);
+  const jumpStep = useCallback((c: string) => {
+    const el = docRef.current?.querySelector<HTMLElement>(`[data-c="${c}"]`)?.closest<HTMLElement>('.chk');
+    if (!el) return;
+    let d = el.closest('details');
+    while (d) {
+      d.open = true;
+      d = d.parentElement?.closest('details') || null;
+    }
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.animate([{ outline: '3px solid #ff5a1f' }, { outline: '3px solid transparent' }], { duration: 2000 });
+  }, []);
+
   // --- contents highlight
   useEffect(() => {
     const heads = r.toc.map((t) => document.getElementById(t.id)).filter(Boolean) as HTMLElement[];
@@ -989,7 +1015,7 @@ export default function GuideReader({
         </div>
       </section>
 
-      <div className={`reader ${hasMap ? 'hasmap' : ''}`}>
+      <div className={`reader ${hasMap ? 'hasmap' : side ? 'hasside' : ''}`}>
         <nav className={`toc ${sheet === 'toc' ? 'open' : ''}`} aria-label="Contents">
           <h2>Contents</h2>
           {r.toc.map((t) => {
@@ -1032,6 +1058,82 @@ export default function GuideReader({
             </div>
           ) : null}
         </article>
+        {side ? (
+          <aside className="rside" aria-label="Your progress">
+            <div className="rs-box">
+              <div className="rs-h">
+                <b>Progress</b>
+                <span>
+                  {doneCount}/{r.checks.length} · {pct}%
+                </span>
+              </div>
+              <div className="bar">
+                <b style={{ width: pct + '%' }} />
+              </div>
+              {nextId ? (
+                <button type="button" className="rs-next" onClick={() => goNext()}>
+                  <small>Next step</small>
+                  <span>{r.checkText[nextId]}</span>
+                </button>
+              ) : (
+                <p className="mute small">All steps done. Nice work.</p>
+              )}
+            </div>
+            {curMission ? (
+              <div className="rs-box">
+                <div className="rs-h">
+                  <b>{tocHidden.has(curMission.id) ? sfLabel(curMission.id) : curMission.text.replace(/[*|`]/g, '')}</b>
+                  {side.ids.length ? <span className={side.left.length ? '' : 'done'}>{`${side.ids.length - side.left.length}/${side.ids.length}`}</span> : null}
+                </div>
+                {side.items.length ? (
+                  <>
+                    <small className="mute">Still to collect here</small>
+                    <ul className="rs-items">
+                      {side.items.slice(0, 10).map((x) => (
+                        <li key={x.k}>
+                          <button type="button" onClick={() => jumpStep(x.c)} style={{ ['--pc' as string]: x.e.color }}>
+                            <i aria-hidden="true" />
+                            {x.e.name}
+                            {x.e.count ? <small>{x.e.count}</small> : null}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {side.items.length > 10 ? <small className="mute">and {side.items.length - 10} more</small> : null}
+                  </>
+                ) : side.ids.length ? (
+                  <small className="mute">{side.left.length ? `${side.left.length} step${side.left.length === 1 ? '' : 's'} left, nothing to collect` : 'Everything here is done.'}</small>
+                ) : (
+                  <small className="mute">No steps in this part.</small>
+                )}
+              </div>
+            ) : null}
+            {side.miss ? (
+              <button type="button" className="rs-box rs-miss" onClick={() => jumpTo(side.miss!.id)}>
+                <b>⚠ Missable ahead</b>
+                <span>{side.miss.text}</span>
+                <small className="mute">In {tocHidden.has(side.miss.sec!) ? sfLabel(side.miss.sec!) : secName(side.miss.sec)}</small>
+              </button>
+            ) : null}
+            <div className="rs-links">
+              {guidePins.length ? (
+                <button type="button" className="btn sm" onClick={() => setStepMap('')}>
+                  📍 Map · {guidePins.length}
+                </button>
+              ) : null}
+              {showTro ? (
+                <button type="button" className="btn sm" onClick={() => setTroOpen(true)}>
+                  🏆 {troCount}/{troTotal}
+                </button>
+              ) : null}
+              {entryKeys.length && !isRun ? (
+                <Link className="btn sm" href={`/games/${game.id}/compendium`}>
+                  <span dangerouslySetInnerHTML={{ __html: BOOKSM }} /> {`${compCount}/${entryKeys.length}`}
+                </Link>
+              ) : null}
+            </div>
+          </aside>
+        ) : null}
         {hasMap ? (
           <aside className={`mapside ${sheet === 'map' ? 'open' : ''}`} aria-label="Map">
             <div className="shead">

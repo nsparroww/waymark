@@ -94,6 +94,10 @@ export async function tileAndUpload(userId: string, gameId: string, file: File, 
         const sw = Math.min(TILE, level.width - x * TILE),
           sh = Math.min(TILE, level.height - y * TILE);
         ctx.drawImage(level, x * TILE, y * TILE, sw, sh, 0, 0, sw, sh);
+        // an edge tile's empty part takes the colour of the image's last column / row (usually sea),
+        // so the map doesn't end in a dark strip
+        if (sw < TILE) ctx.drawImage(level, x * TILE + sw - 1, y * TILE, 1, sh, sw, 0, TILE - sw, sh);
+        if (sh < TILE) ctx.drawImage(c, 0, sh - 1, TILE, 1, 0, sh, TILE, TILE - sh);
         await enqueue(`${folder}/${z}/${x}/${y}.jpg`, await toBlob(c));
       }
     // the first level no wider than 2400 px doubles as the quick preview image
