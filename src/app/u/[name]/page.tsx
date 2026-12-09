@@ -1,5 +1,7 @@
 import TipSetting from '@/components/TipSetting';
 import { tipSite } from '@/lib/tips';
+import JsonLd from '@/components/JsonLd';
+import { abs } from '@/lib/seo';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -17,7 +19,9 @@ export async function generateMetadata(props: PageProps<'/u/[name]'>): Promise<M
   if (!ok(name)) return { title: 'Not found' };
   const sb = await supabaseServer();
   const { data: p } = await sb.from('profiles').select('username').eq('username', name).maybeSingle();
-  return p ? { title: `${p.username}'s guides`, description: `Walkthroughs and compendium finds by ${p.username} on HundroRun.` } : { title: 'Not found' };
+  return p
+    ? { title: `${p.username}'s guides`, description: `Walkthroughs and compendium finds by ${p.username} on HundroRun.`, alternates: { canonical: `/u/${encodeURIComponent(p.username)}` } }
+    : { title: 'Not found' };
 }
 
 export default async function AuthorPage(props: PageProps<'/u/[name]'>) {
@@ -37,6 +41,16 @@ export default async function AuthorPage(props: PageProps<'/u/[name]'>) {
   const tip = (tp?.tip_url as string | null) || null;
   return (
     <div className="wrap" style={{ paddingBlock: 24 }}>
+      <JsonLd
+        data={[
+          {
+            '@type': 'ProfilePage',
+            url: abs(`/u/${encodeURIComponent(p.username)}`),
+            ...(p.created_at ? { dateCreated: p.created_at } : {}),
+            mainEntity: { '@type': 'Person', name: p.username, url: abs(`/u/${encodeURIComponent(p.username)}`) },
+          },
+        ]}
+      />
       <div className="authorh">
         <span className="avatar" aria-hidden="true">
           {p.username.slice(0, 2).toUpperCase()}

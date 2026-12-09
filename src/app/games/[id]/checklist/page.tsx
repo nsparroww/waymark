@@ -1,6 +1,7 @@
 import { itemsOnly } from '@/lib/trophies';
 import { cleanTotals } from '@/lib/entries';
-import { bothNames, shortGame } from '@/lib/seo';
+import { bothNames, breadcrumbs, shortGame } from '@/lib/seo';
+import JsonLd from '@/components/JsonLd';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -23,10 +24,14 @@ export async function generateMetadata(props: PageProps<'/games/[id]/checklist'>
   const totals = cleanTotals(s?.totals);
   const n = s ? (str(sp.sub) ? totals[str(sp.sub)] : totals['']) : undefined;
   if (!g) return { title: 'Checklist' };
+  // each list is its own page in the sitemap: point Google at the clean address of this one
+  const sub = s && str(sp.sub) ? str(sp.sub) : '';
+  const canonical = s && s.game_id === id ? `/games/${id}/checklist?section=${s.id}${sub ? `&sub=${encodeURIComponent(sub)}` : ''}` : `/games/${id}/checklist`;
   return {
+    alternates: { canonical },
     title: what ? `${shortGame(g.name)}: all ${n ? n + ' ' : ''}${what} locations` : `${shortGame(g.name)} collectibles checklists`,
     description: what
-      ? `${n ? `All ${n} ${what}` : `Every ${what}`} in ${bothNames(g.name)}, numbered, with where to find each one and a map. Tick them off as you go.`
+      ? `All ${n ? n + ' ' : ''}${what} in ${bothNames(g.name)}, numbered, with where to find each one and a map. Tick them off as you go.`
       : `Printable checklists for every collectible in ${bothNames(g.name)}, with locations.`,
   };
 }
@@ -43,6 +48,7 @@ export default async function ChecklistPage(props: PageProps<'/games/[id]/checkl
   if (!sec)
     return (
       <div className="wrap" style={{ paddingBlock: 24 }}>
+        <JsonLd data={[breadcrumbs([[game.name, `/games/${game.id}`], ['Checklists', `/games/${game.id}/checklist`]])]} />
         <div className="crumb">
           <Link href={`/games/${game.id}`}>{game.name}</Link> / Checklists
         </div>
@@ -90,7 +96,25 @@ export default async function ChecklistPage(props: PageProps<'/games/[id]/checkl
   const list = sec.entries.filter((e) => !sub || e.category.trim() === sub);
   // numbered items first, in number order; the rest in the order they were added
   const sorted = [...list].sort((a, b) => (a.nth ?? 1e9) - (b.nth ?? 1e9));
+  const here = `/games/${game.id}/checklist?section=${sec.id}`;
   return (
+    <>
+    <JsonLd
+      data={[
+        breadcrumbs([
+          [game.name, `/games/${game.id}`],
+          ['Checklists', `/games/${game.id}/checklist`],
+          [sec.name, here],
+          ...(sub ? [[sub, `${here}&sub=${encodeURIComponent(sub)}`] as [string, string]] : []),
+        ]),
+        {
+          '@type': 'ItemList',
+          name: `${game.name}: ${sub || sec.name}`,
+          numberOfItems: sorted.length,
+          itemListElement: sorted.slice(0, 200).map((e, n) => ({ '@type': 'ListItem', position: n + 1, name: e.name })),
+        },
+      ]}
+    />
     <ChecklistClient
       game={game}
       section={{ id: sec.id, name: sec.name, color: sec.color }}
@@ -102,5 +126,6 @@ export default async function ChecklistPage(props: PageProps<'/games/[id]/checkl
       signedIn={!!user}
       hasMap={!!gmap}
     />
+    </>
   );
 }

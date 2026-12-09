@@ -7,6 +7,14 @@ import { listGuides, matchGameIds, myProgress } from '@/lib/queries';
 import { bySeries, GameCard, GuideRow, SortSeg, TypeBadge, TypeChips } from '@/components/bits';
 import { mediaUrl } from '@/lib/media';
 import type { Game } from '@/lib/types';
+import type { Metadata } from 'next';
+import JsonLd from '@/components/JsonLd';
+import { abs } from '@/lib/seo';
+
+export const metadata: Metadata = {
+  // searches and filters (?q=, ?type=) are the same page to Google; the RSS link is kept because alternates replace the layout's
+  alternates: { canonical: '/', types: { 'application/rss+xml': [{ url: '/feed.xml', title: 'HundroRun: new guides and updates' }] } },
+};
 
 export default async function Home(props: PageProps<'/'>) {
   const sp = await props.searchParams;
@@ -47,6 +55,12 @@ export default async function Home(props: PageProps<'/'>) {
 
   return (
     <>
+      <JsonLd
+        data={[
+          { '@type': 'WebSite', '@id': abs('/#website'), name: 'HundroRun', url: abs('/'), description: 'Game walkthroughs written by players: 100% routes with maps and checklists, lore guides and speedrun routes.', publisher: { '@id': abs('/#org') }, inLanguage: 'en' },
+          { '@type': 'Organization', '@id': abs('/#org'), name: 'HundroRun', url: abs('/'), logo: abs('/icons/icon-512.png') },
+        ]}
+      />
       <section className="wrap intro">
         <div>
           <img className="intro-mascot" src="/brand/mascot.png" width={150} height={150} alt="" />

@@ -6,7 +6,11 @@ import { bySeries, GameCard } from '@/components/bits';
 import type { Game } from '@/lib/types';
 import { slug } from '@/lib/format';
 
-export const metadata: Metadata = { title: 'All games' };
+export const metadata: Metadata = {
+  title: 'All games: walkthroughs, checklists & maps',
+  description: 'Every game on HundroRun, grouped by series: player-written 100% walkthroughs, collectible checklists, trophy guides and interactive maps.',
+  alternates: { canonical: '/games' },
+};
 const PER = 48;
 
 export default async function Games(props: PageProps<'/games'>) {
