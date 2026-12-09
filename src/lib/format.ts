@@ -77,9 +77,9 @@ export type Rendered = {
 type OpenPart = { keys: string[]; start: number } | null;
 type Ctx = Rendered & { g: GuideDoc; entries: Record<string, EntryInfo>; cur: string | null; ids: Record<string, 1>; open: { mission: OpenPart; chapter: OpenPart } };
 
-const TAG_RE = /@(pin|entry)\([\w-]+\)|@tag\([\w .+-]{1,30}\)/g;
+const TAG_RE = /@(pin|entry)\([\w-]+\)|@tag\([^(),@\n]{1,30}\)/g;
 /** a step tag, such as @tag(Ultimate Edition), for readers' route filters */
-export const STEP_TAG = /@tag\(([\w .+-]{1,30})\)/g;
+export const STEP_TAG = /@tag\(([^(),@\n]{1,30})\)/g;
 
 const fold = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘]/g, "'").toLowerCase();
 
