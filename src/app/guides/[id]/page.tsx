@@ -1,4 +1,5 @@
 import { abs, bothNames, breadcrumbs, searchName } from '@/lib/seo';
+import { partName, partPlural } from '@/lib/setup';
 import JsonLd from '@/components/JsonLd';
 import { TYPES } from '@/lib/format';
 import { missions } from '@/lib/missions';
@@ -22,13 +23,13 @@ export async function generateMetadata(props: PageProps<'/guides/[id]'>): Promis
   const num = (v: unknown) => (typeof v === 'string' && /^\d{1,3}$/.test(v) ? v : '');
   const prog = num(sp.p) ? `p=${num(sp.p)}${num(sp.t) ? `&t=${num(sp.t)}` : ''}` : '';
   const sb = await supabaseServer();
-  const { data } = await sb.from('guides').select('title,summary,type,check_count,section_count,pin_count,game:games(name)').eq('id', id).maybeSingle();
+  const { data } = await sb.from('guides').select('*,game:games(name)').eq('id', id).maybeSingle();
   if (!data) return { title: 'Guide not found' };
   const game = (data.game as unknown as { name: string } | null)?.name || '';
   const s = game ? searchName(game) : null;
   // "Grand Theft Auto VI 100% walkthrough" → "GTA 6 100% walkthrough", the way people search
   const title = s && data.title.includes(game) ? data.title.replace(game, s) : data.title;
-  const facts = [`${data.check_count} steps`, data.section_count > 1 ? `${data.section_count} missions` : '', data.pin_count ? 'map pins' : ''].filter(Boolean).join(', ');
+  const facts = [`${data.check_count} steps`, data.section_count > 1 ? `${data.section_count} ${partPlural(data.setup).toLowerCase()}` : '', data.pin_count ? 'map pins' : ''].filter(Boolean).join(', ');
   return {
     title: `${title}: checklist & map`,
     description: (data.summary || `${TYPES[data.type as GuideType]?.label || 'Full'} guide for ${game ? bothNames(game) : 'this game'}, step by step (${facts}). Tick steps as you play and pick up where you left off.`).slice(0, 300),
@@ -70,7 +71,7 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
       {m.title}
     </Link>
   ));
-  const doc: GuideDoc = { id: g.id, game_id: g.game_id, title: g.title, body: g.body, pins: g.pins || [], images: g.images || {}, map: g.map };
+  const doc: GuideDoc = { id: g.id, game_id: g.game_id, title: g.title, body: g.body, pins: g.pins || [], images: g.images || {}, map: g.map, setup: g.setup || {} };
   return (
     <>
       {g.status === 'published' ? (
@@ -142,7 +143,7 @@ export default async function GuidePage(props: PageProps<'/guides/[id]'>) {
           {g.spoiler_free ? (
             <details>
               <summary>
-                <b>Each part on its own page</b> <span className="mute small">(shows every mission name)</span>
+                <b>Each part on its own page</b> <span className="mute small">(shows every {partName(g.setup).toLowerCase()} name)</span>
               </summary>
               <div className="mlinks">{links}</div>
             </details>

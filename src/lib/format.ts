@@ -2,7 +2,8 @@
 // Everything the author writes is escaped first; only the markup below produces tags.
 // The same renderer runs on the server (stats on save, compendium links) and in the browser (preview).
 
-import type { EntryInfo, GuideDoc } from './types';
+import type { EntryInfo, GuideDoc, Pin } from './types';
+import type { GuideSetup } from './setup';
 import { mediaUrl } from './media';
 
 export const esc = (s: unknown) =>
@@ -32,6 +33,17 @@ export const CATS: Record<string, { label: string; c: string }> = {
   npc: { label: 'Character', c: '#2b6cb0' },
   poi: { label: 'Point of interest', c: '#5b6b78' },
 };
+
+/** The map pin types of one guide: the writer's own (Guide setup), then any default type a pin still uses. */
+export function pinCats(g: { pins?: Pin[]; setup?: GuideSetup | null }): Record<string, { label: string; c: string }> {
+  const own = g.setup?.pins || [];
+  if (!own.length) return CATS;
+  const out: Record<string, { label: string; c: string }> = {};
+  for (const p of own) out[p.key] = { label: p.label, c: p.color };
+  for (const p of g.pins || []) if (!out[p.cat] && CATS[p.cat]) out[p.cat] = CATS[p.cat];
+  return out;
+}
+export const pinCat = (g: { pins?: Pin[]; setup?: GuideSetup | null }, cat: string) => pinCats(g)[cat] || CATS[cat] || CATS.poi;
 
 export const COMP_COLORS = ['#2f855a', '#b7791f', '#2b6cb0', '#c53030', '#0f8a8a', '#7a5c3a'];
 
@@ -122,7 +134,7 @@ function inl(raw: string, ctx: Ctx) {
     return p
       ? p.cat === 'step'
         ? `<button type="button" class="pinchip steppin" data-pin="${esc(id)}" style="--pc:#ff5a1f" title="Show on the map">${PINSVG}Map</button>`
-        : `<button type="button" class="pinchip" data-pin="${esc(id)}" style="--pc:${(CATS[p.cat] || CATS.poi).c}">${PINSVG}${esc(p.label)}</button>`
+        : `<button type="button" class="pinchip" data-pin="${esc(id)}" style="--pc:${pinCat(ctx.g, p.cat).c}">${PINSVG}${esc(p.label)}</button>`
       : '<span class="pinchip miss">missing pin</span>';
   });
 }
@@ -334,7 +346,10 @@ function block(lines: string[], ctx: Ctx, top: boolean) {
       const unv = /^\?\s/.test(m[2]);
       const text = unv ? m[2].replace(/^\?\s+/, '') : m[2];
       const id = uid(ctx, 'c-' + slug(text.replace(TAG_RE, '')));
-      ctx.checkText[id] = text.replace(TAG_RE, '').replace(/[*|`]/g, '').trim();
+      // a step that is only a compendium link ("- [ ] @entry(taxi)") is named after the entry
+      ctx.checkText[id] =
+        text.replace(TAG_RE, '').replace(/[*|`]/g, '').trim() ||
+        [...text.matchAll(/@entry\(([\w-]+)\)/g)].map((e) => ctx.entries[e[1]]?.name).filter(Boolean).join(', ');
       ctx.checks.push(id);
       if (ctx.cur) ctx.sec[ctx.cur].push(id);
       for (const pm of text.matchAll(/@pin\(([\w-]+)\)/g)) (ctx.pinChecks[pm[1]] ||= []).push(id);
@@ -404,13 +419,19 @@ export function render(g: GuideDoc, entries: Record<string, EntryInfo> = {}): Re
   };
   const lines = String(g.body || '').split(/\r?\n/);
   // the key is read first, so steps above it are tagged too
+  let bodyKey = false;
   for (let i = 0; i < lines.length; i++) {
     if (!/^:::\s*key\b/i.test(lines[i].trim())) continue;
+    bodyKey = true;
     const inner: string[] = [];
     for (i++; i < lines.length && !/^:::\s*$/.test(lines[i].trim()); i++) inner.push(lines[i]);
     for (const k of parseKey(inner)) if (!ctx.legend.some((o) => bare(o.mark) === bare(k.mark))) ctx.legend.push(k);
   }
+  // the writer's own markers (Guide setup) join the key; a guide without a key box shows them as one at the top
+  const own = parseKey((g.setup?.markers || []).map((m) => `${m.mark} ${m.text}`));
+  for (const k of own) if (!ctx.legend.some((o) => bare(o.mark) === bare(k.mark))) ctx.legend.push(k);
   ctx.html = block(lines, ctx, true);
+  if (own.length && !bodyKey) ctx.html = fx('key', '', own.map((k) => `${k.mark} ${k.text}`), ctx) + ctx.html;
   closePart(ctx, 'mission');
   closePart(ctx, 'chapter');
   // key filters come first, in the key's order, then the author's own @tags

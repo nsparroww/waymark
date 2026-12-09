@@ -1,5 +1,5 @@
 // Interactive SVG map: pan, zoom (wheel, buttons, pinch), category filters, pin selection.
-import { CATS, esc } from './format';
+import { esc, pinCat, pinCats } from './format';
 import { HOLLOW, pinG } from './art';
 import { mediaUrl } from './media';
 import type { GuideDoc, Pin } from './types';
@@ -24,12 +24,13 @@ export function mapBG(g: Pick<GuideDoc, 'map'>) {
   return `<rect width="1000" height="${m.height}" fill="var(--m-land)"/><image href="${esc(mediaUrl(m.src))}" width="1000" height="${m.height}"/>`;
 }
 
-export function mountMap(el: HTMLElement, g: Pick<GuideDoc, 'map' | 'pins'>, o: MapOpts = {}): MapApi {
+export function mountMap(el: HTMLElement, g: Pick<GuideDoc, 'map' | 'pins' | 'setup'>, o: MapOpts = {}): MapApi {
   const H = g.map?.height || 640,
     W = 1000,
     pins = g.pins || [];
+  const CATS = pinCats(g);
   const cats = Object.keys(CATS).filter((c) => pins.some((p) => p.cat === c));
-  el.innerHTML = `<div class="mapw">${o.filters !== false ? `<div class="chips mfil">${cats.map((c) => `<button type="button" class="chip" aria-pressed="true" data-cat="${c}" style="--c:${CATS[c].c}"><i></i>${CATS[c].label} ${pins.filter((p) => p.cat === c).length}</button>`).join('')}</div>` : ''}<div class="mapbox"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Interactive map; drag to pan, scroll or pinch to zoom">${mapBG(g)}<g class="pins">${pins.map((p) => pinG(p, H, 1)).join('')}</g></svg><div class="mapctl"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit" aria-label="Reset view" style="font-size:13px">Fit</button></div></div>${o.info !== false ? '<div class="pininfo mute">Tap a pin to see what is there.</div>' : ''}</div>`;
+  el.innerHTML = `<div class="mapw">${o.filters !== false ? `<div class="chips mfil">${cats.map((c) => `<button type="button" class="chip" aria-pressed="true" data-cat="${c}" style="--c:${CATS[c].c}"><i></i>${CATS[c].label} ${pins.filter((p) => p.cat === c).length}</button>`).join('')}</div>` : ''}<div class="mapbox"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Interactive map; drag to pan, scroll or pinch to zoom">${mapBG(g)}<g class="pins">${pins.map((p) => pinG(p, H, 1, pinCat(g, p.cat).c)).join('')}</g></svg><div class="mapctl"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit" aria-label="Reset view" style="font-size:13px">Fit</button></div></div>${o.info !== false ? '<div class="pininfo mute">Tap a pin to see what is there.</div>' : ''}</div>`;
   const svg = el.querySelector('svg') as SVGSVGElement;
   const vb = { x: 0, y: 0, w: W, h: H };
   const pts = new Map<number, { x: number; y: number }>();
@@ -149,7 +150,7 @@ export function mountMap(el: HTMLElement, g: Pick<GuideDoc, 'map' | 'pins'>, o: 
       o.onSelect?.(p);
       return;
     }
-    const c = CATS[p.cat] || CATS.poi,
+    const c = pinCat(g, p.cat),
       found = o.isFound?.(id);
     info.classList.remove('mute');
     info.innerHTML = `<span class="badge" style="--c:${c.c}">${c.label}</span><h3>${esc(p.label)}</h3>${p.note ? `<p style="margin:0 0 10px">${esc(p.note)}</p>` : ''}<div class="acts">${o.isFound ? `<button type="button" class="btn sm ${found ? '' : 'pri'}" data-a="f">${found ? 'Found: undo' : 'Mark found'}</button>` : ''}${o.onGo ? `<button type="button" class="btn sm" data-a="g">Go to step</button>` : ''}</div>`;

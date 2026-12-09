@@ -25,7 +25,7 @@ export default async function PlayPage(props: PageProps<'/play/[id]'>) {
     <PlayClient
       userId={user.id}
       paid={paid}
-      guide={{ id: g.id, title: g.title, body: g.body, images: g.images || {}, status: g.status, gameId: g.game_id, pins: g.pins || [], spoilerFree: !!g.spoiler_free, sessionLog: !!g.session_log }}
+      guide={{ id: g.id, title: g.title, body: g.body, images: g.images || {}, status: g.status, gameId: g.game_id, pins: g.pins || [], spoilerFree: !!g.spoiler_free, sessionLog: !!g.session_log, setup: g.setup || {} }}
       game={game!}
       sections={(secs || []).map((s) => ({ id: s.id, name: s.name, totals: cleanTotals(s.totals), mine: s.created_by === user.id }))}
       entries={(ents || []).map((e) => ({ id: e.id, key: e.key, name: e.name, category: e.category, location: e.location, note: e.note, sectionId: e.section_id, unverified: !!e.unverified, x: e.map_x ?? null, y: e.map_y ?? null, ...entryFields(e) }))}

@@ -1,4 +1,5 @@
 'use server';
+import { cleanSetup, type GuideSetup } from '@/lib/setup';
 // Play mode: a private draft guide that grows a few lines at a time while the author plays.
 import { pingSearch } from '@/lib/indexnow';
 import { redirect } from 'next/navigation';
@@ -502,6 +503,18 @@ export async function setGuideOptions(id: string, opts: GuideOptions): Promise<{
   if (!Object.keys(patch).length) return {};
   const { error } = await sb.from('guides').update(patch).eq('id', id);
   if (error) return { error: /column/.test(error.message) ? 'This needs the latest database update (file 1400).' : error.message };
+  revalidatePath(`/guides/${id}`);
+  return {};
+}
+
+/** The writer's own Guide setup: section name, markers, tags, pin types and reader tools. */
+export async function saveSetup(id: string, raw: GuideSetup): Promise<{ error?: string }> {
+  const { sb, user } = await currentUser();
+  if (!user) return { error: 'Your session ended. Sign in again.' };
+  const g = await myGuide(sb, user.id, id);
+  if (!g) return { error: 'Guide not found.' };
+  const { error } = await sb.from('guides').update({ setup: cleanSetup(raw) }).eq('id', id);
+  if (error) return { error: /setup/.test(error.message) ? 'This needs the latest database update (file 20261209000400_guide_setup.sql).' : error.message };
   revalidatePath(`/guides/${id}`);
   return {};
 }

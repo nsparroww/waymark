@@ -28,10 +28,10 @@ export default async function WritePage(props: PageProps<'/write'>) {
   let mode: 'new' | 'edit' | 'fork' = 'new';
   const src = edit || fork;
   if (src && /^[0-9a-f-]{36}$/i.test(src)) {
-    const { data: g } = await sb.from('guides').select('id,game_id,type,title,summary,body,pins,images,map,author_id').eq('id', src).maybeSingle();
+    const { data: g } = await sb.from('guides').select('*').eq('id', src).maybeSingle();
     if (g && (!edit || g.author_id === user.id)) {
       mode = edit ? 'edit' : 'fork';
-      initial = { game: g.game_id, newGame: '', type: g.type, title: g.title, summary: g.summary, body: g.body, pins: g.pins || [], images: g.images || {}, map: g.map };
+      initial = { game: g.game_id, newGame: '', type: g.type, title: g.title, summary: g.summary, body: g.body, pins: g.pins || [], images: g.images || {}, map: g.map, setup: g.setup || {} };
     }
   }
   return <Editor games={games || []} userId={user.id} paid={await canReview(sb, user.id)} initial={initial} mode={mode} editId={mode === 'edit' ? edit : undefined} forkTitle={mode === 'fork' ? initial?.title : undefined} gameParam={gameParam} />;

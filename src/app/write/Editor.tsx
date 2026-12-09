@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { uniqueId, uploadImage } from '@/lib/upload';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
-import { CATS, COMP_COLORS, render, TYPES } from '@/lib/format';
+import { COMP_COLORS, pinCat, pinCats, render, TYPES } from '@/lib/format';
+import GuideSetup from '@/components/GuideSetup';
+import type { GuideSetup as Setup } from '@/lib/setup';
 import { mountMap } from '@/lib/map-dom';
 import { mountSplits } from '@/lib/splits-dom';
 import { lssToSplits } from '@/lib/livesplit';
@@ -14,7 +16,7 @@ import { mediaUrl } from '@/lib/media';
 import GuideReview from '@/app/play/[id]/GuideReview';
 import type { EntryInfo, GuideDoc, GuideType, MapSpec, Pin } from '@/lib/types';
 
-export type Draft = { game: string; newGame: string; type: string; title: string; summary: string; body: string; pins: Pin[]; images: Record<string, string>; map: MapSpec | null };
+export type Draft = { game: string; newGame: string; type: string; title: string; summary: string; body: string; pins: Pin[]; images: Record<string, string>; map: MapSpec | null; setup?: Setup };
 
 const TPL: Record<GuideType, string> = {
   complete: `# Before you start
@@ -112,7 +114,7 @@ export default function Editor({
   gameParam?: string;
 }) {
   const router = useRouter();
-  const blank = (): Draft => ({ game: gameParam && games.some((g) => g.id === gameParam) ? gameParam : '', newGame: '', type: 'complete', title: '', summary: '', body: TPL.complete, pins: [], images: {}, map: null });
+  const blank = (): Draft => ({ game: gameParam && games.some((g) => g.id === gameParam) ? gameParam : '', newGame: '', type: 'complete', title: '', summary: '', body: TPL.complete, pins: [], images: {}, map: null, setup: {} });
   const [d, setD] = useState<Draft>(() => initial || blank());
   const chosen = games.find((g) => g.id === d.game);
   const [tab, setTab] = useState<'write' | 'map' | 'preview'>('write');
@@ -127,6 +129,9 @@ export default function Editor({
   const entries = useMemo(() => (d.game === '__new' ? {} : gameEntries), [d.game, gameEntries]);
   const [sure, setSure] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [more, setMore] = useState(false);
+  const [markPick, setMarkPick] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   const caret = useRef<[number, number] | null>(null);
   const prevRef = useRef<HTMLDivElement>(null);
@@ -185,7 +190,7 @@ export default function Editor({
     };
   }, [d.game]);
 
-  const doc: GuideDoc = useMemo(() => ({ id: 'draft', game_id: d.game, title: d.title || 'Untitled guide', body: d.body, pins: d.pins, images: d.images, map: d.map }), [d]);
+  const doc: GuideDoc = useMemo(() => ({ id: 'draft', game_id: d.game, title: d.title || 'Untitled guide', body: d.body, pins: d.pins, images: d.images, map: d.map, setup: d.setup }), [d]);
   const preview = useMemo(() => render(doc, entries), [doc, entries]);
 
   useEffect(() => {
@@ -316,22 +321,36 @@ export default function Editor({
     router.refresh();
   }
 
-  const TB = ['Section', 'Sub-heading', 'Bold', 'Checklist', 'Spoiler', 'Inline spoiler', 'Tip', 'Missable', 'Key', 'Canon', 'Theory', 'Splits', 'Run card', 'Trick', 'LiveSplit file', 'Image', 'Map pin', 'Compendium link'] as const;
-  function tool(k: (typeof TB)[number]) {
-    if (k === 'Section') ins('# ', 'Chapter title', '', true);
-    else if (k === 'Sub-heading') ins('## ', 'Boss: Name', '', true);
+  type Tool = 'Section' | 'Sub-heading' | 'Checklist' | 'Bold' | 'Tip' | 'Spoiler' | 'Inline spoiler' | 'Image' | 'Missable' | 'Key box' | 'Canon' | 'Theory' | 'Splits' | 'Run card' | 'Trick' | 'LiveSplit file' | 'Map pin' | 'Compendium link' | 'Link';
+  // the everyday tools, then the ones that fit this guide type; speedrun and 100% tools never mix
+  const CORE: Tool[] = ['Section', 'Checklist', 'Tip', 'Spoiler', 'Image'];
+  const BY_TYPE: Record<string, Tool[]> = {
+    speedrun: ['Run card', 'Splits', 'Trick', 'LiveSplit file'],
+    lore: ['Canon', 'Theory'],
+    complete: ['Missable', 'Map pin', 'Compendium link'],
+    collect: ['Missable', 'Map pin', 'Compendium link'],
+    story: ['Missable', 'Map pin'],
+    boss: ['Map pin', 'Compendium link'],
+  };
+  const typeTools = BY_TYPE[d.type] || BY_TYPE.complete;
+  const MORE: Tool[] = ['Sub-heading', 'Bold', 'Inline spoiler', 'Link', 'Key box', ...(d.type === 'speedrun' ? (['Map pin'] as Tool[]) : d.type === 'lore' ? (['Map pin', 'Compendium link'] as Tool[]) : d.type === 'story' ? (['Compendium link'] as Tool[]) : [])];
+  const markers = d.setup?.markers || [];
+  function tool(k: Tool) {
+    if (k === 'Section') ins('# ', d.setup?.part ? `${d.setup.part} name` : 'Section title', '', true);
+    else if (k === 'Sub-heading') ins('## ', 'Sub-section', '', true);
     else if (k === 'Bold') ins('**', 'bold text', '**');
-    else if (k === 'Checklist') ins('- [ ] ', 'Item and exact location', '', true);
+    else if (k === 'Checklist') ins('- [ ] ', 'What to do, and exactly where', '', true);
     else if (k === 'Spoiler') ins(':::spoiler What it hides\n', 'Hidden text', '\n:::\n', true);
     else if (k === 'Inline spoiler') ins('||', 'secret', '||');
     else if (k === 'Tip') ins('> ', 'Helpful tip', '', true);
     else if (k === 'Missable') ins(':::warn Missable\n', 'What is lost and when', '\n:::\n', true);
-    else if (k === 'Key') ins(':::key\n', '😈 Professional score\n❤️ Relationship\n💵 Cash', '\n:::\n', true);
+    else if (k === 'Key box') ins(':::key\n', markers.length ? markers.map((m) => `${m.mark} ${m.text}`).join('\n') : '⭐ What this emoji means', '\n:::\n', true);
     else if (k === 'Canon') ins(':::canon Source\n', 'What the game states', '\n:::\n', true);
     else if (k === 'Theory') ins(':::theory\n', 'Speculation, with evidence', '\n:::\n', true);
     else if (k === 'Splits') ins(':::splits Category name\n', 'Segment one | 1:00.00\nSegment two | 2:30.00', '\n:::\n', true);
-    else if (k === 'Run card') ins(':::run Any%\n', 'Category: Any%\nPlatform: PS5\nVersion: 1.00\nTiming: RTA\nPB: 1:23:45.67 | https://video link\nLeaderboard: https://www.speedrun.com/…', '\n:::\n', true);
+    else if (k === 'Run card') ins(':::run Any%\n', 'Category: Any%\nPlatform: \nVersion: \nTiming: RTA\nPB: 1:23:45.67 | https://video link\nLeaderboard: https://www.speedrun.com/…', '\n:::\n', true);
     else if (k === 'Trick') ins(':::trick Trick name\n', 'Difficulty: medium\nVideo: https://video link\nBackup: The safe way if you miss it\nHow to do it.', '\n:::\n', true);
+    else if (k === 'Link') ins('[', 'link text', '](https://)');
     else if (k === 'LiveSplit file') lssIn.current?.click();
     else if (k === 'Image') imgIn.current?.click();
     else if (k === 'Map pin') setTab('map');
@@ -371,6 +390,9 @@ export default function Editor({
                 {sure ? 'Tap again to discard' : 'Start over'}
               </button>
             ) : null}
+            <button type="button" className="btn" onClick={() => setSetupOpen(true)} title="Your own section name, emoji markers, tags, pin types and reader tools">
+              ⚙ Guide setup
+            </button>
             <button type="button" className="btn" onClick={() => setReviewing(true)} title="An AI editor reads your guide and says where it could improve">
               ✨ Review my guide{paid ? '' : ' 🔒'}
             </button>
@@ -437,7 +459,7 @@ export default function Editor({
           </div>
           <div className="tt">
             <label htmlFor="e-title">Title</label>
-            <input type="text" id="e-title" maxLength={140} placeholder="For example: Hollowmere all Bell Shards in one route" value={d.title} onChange={(e) => set({ title: e.target.value })} />
+            <input type="text" id="e-title" maxLength={140} placeholder="For example: All collectibles in one route" value={d.title} onChange={(e) => set({ title: e.target.value })} />
           </div>
           <div className="tt" style={{ gridColumn: '1/-1' }}>
             <label htmlFor="e-sum">Summary (shown in lists)</label>
@@ -457,12 +479,50 @@ export default function Editor({
           </div>
           <div className="pane p-write">
             <div className="tbar">
-              {TB.map((l) => (
+              {[...CORE, ...typeTools].map((l) => (
+                <button key={l} type="button" onClick={() => tool(l)} className={typeTools.includes(l) ? 'tt-type' : ''}>
+                  {l}
+                </button>
+              ))}
+              <button type="button" className="tt-mark" aria-expanded={markPick} onClick={() => (markers.length ? setMarkPick(!markPick) : setSetupOpen(true))} title="Your own emoji markers, from Guide setup">
+                {markers.length ? markers.slice(0, 3).map((m) => m.mark).join('') : '⭐'} Marker
+              </button>
+              <button type="button" className="tt-more" aria-expanded={more} onClick={() => setMore(!more)}>
+                {more ? 'Less' : 'More'} <span aria-hidden="true">{more ? '▴' : '▾'}</span>
+              </button>
+              {(more ? MORE : []).map((l) => (
                 <button key={l} type="button" onClick={() => tool(l)}>
                   {l}
                 </button>
               ))}
             </div>
+            {markPick && markers.length ? (
+              <div className="epick">
+                <div>
+                  <b>Add a marker</b> <span className="mute">at the cursor. Put it at the end of a step.</span>{' '}
+                  <button type="button" className="linkbtn" style={{ minHeight: 0, padding: 0 }} onClick={() => setSetupOpen(true)}>
+                    Edit markers
+                  </button>
+                </div>
+                <div className="chips">
+                  {markers.map((m) => (
+                    <button
+                      key={m.mark}
+                      type="button"
+                      className="chip"
+                      onClick={() => {
+                        const el = ta.current;
+                        const pos = el && document.activeElement !== el && caret.current ? caret.current[0] : el?.selectionStart ?? 0;
+                        ins(pos > 0 && !/\s/.test(d.body[pos - 1] || '') ? ' ' + m.mark : m.mark);
+                        setMarkPick(false);
+                      }}
+                    >
+                      {m.mark} {m.text}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             {picker ? (
               <div className="epick">
                 {groups.length ? (
@@ -564,23 +624,23 @@ export default function Editor({
                 <table>
                   <tbody>
                     {[
-                      ['# Chapter', 'Section, listed in the contents with its own progress'],
-                      ['## Boss: Name', 'Sub-section'],
+                      ['# Section name', 'Section, listed in the contents with its own progress'],
+                      ['## Sub-section', 'Sub-section'],
                       ['- [ ] Item to collect', 'Checklist step readers can tick'],
                       ['**bold**  *italic*', 'Emphasis'],
                       ['||hidden words||', 'Inline spoiler'],
                       [':::spoiler Title\ntext\n:::', 'Spoiler block'],
                       ['> text', 'Tip'],
-                      [':::warn Missable\ntext\n:::', 'Missable warning'],
-                      [':::key\n😈 Professional score\n❤️ Relationship\n:::', 'Key: what the emoji in your steps mean. Readers can filter the steps by each one'],
-                      [':::canon Source\ntext\n:::', 'Canon, inferred or theory label for lore'],
-                      [':::splits Title\nSegment | 1:23.45\n:::', 'Speedrun splits with a live timer (times are cumulative). Name your # sections like the segments and the guide follows the run.'],
-                      [':::run Any%\nCategory: Any%\nPlatform: PS5\nPB: 1:23:45.67 | video link\nLeaderboard: link\n:::', 'Run card: category, platform, version, timing, your PB and the leaderboard'],
-                      [':::trick Name\nDifficulty: hard\nVideo: link\nBackup: safe way\nHow to do it\n:::', 'A trick: difficulty (easy, medium, hard, frame), video and backup. Listed under ⚡ Tricks'],
+                      [':::warn Missable\ntext\n:::', 'Missable warning', 'nrun'],
+                      [':::key\n⭐ Hard to find\n🔥 Worth doing early\n:::', 'Key: your own emoji markers and what they mean. Put them on steps; readers can filter by each one'],
+                      [':::canon Source\ntext\n:::', 'Canon, inferred or theory label for lore', 'lore'],
+                      [':::splits Title\nSegment | 1:23.45\n:::', 'Speedrun splits with a live timer (times are cumulative). Name your # sections like the segments and the guide follows the run.', 'run'],
+                      [':::run Any%\nCategory: Any%\nPlatform: PC\nPB: 1:23:45.67 | video link\nLeaderboard: link\n:::', 'Run card: category, platform, version, timing, your PB and the leaderboard', 'run'],
+                      [':::trick Name\nDifficulty: hard\nVideo: link\nBackup: safe way\nHow to do it\n:::', 'A trick: difficulty (easy, medium, hard, frame), video and backup. Listed under ⚡ Tricks', 'run'],
                       ['@pin(p1)', 'Link to a map pin'],
-                      ['@entry(grey-heron)', 'Link a compendium entry; ticking the step logs it'],
+                      ['@entry(item-key)', 'Link a compendium entry; ticking the step logs it', 'nrun'],
                       ['[text](https://…)', 'Link'],
-                    ].map(([a, b]) => (
+                    ].filter((row) => !row[2] || (row[2] === 'run' ? d.type === 'speedrun' : row[2] === 'nrun' ? d.type !== 'speedrun' : d.type === row[2])).map(([a, b]) => (
                       <tr key={a}>
                         <td>{a}</td>
                         <td>{b}</td>
@@ -612,12 +672,12 @@ export default function Editor({
                   Click or tap the map to drop a pin. Click a pin to edit it. Drag to pan, scroll or pinch to zoom.
                 </p>
                 <div ref={mapRef} style={{ display: 'flex' }} />
-                {pending ? <PinForm key={`${pending.x}-${pending.y}-${pending.id || ''}`} pending={pending} onSave={savePin} onCancel={() => setPending(null)} /> : null}
+                {pending ? <PinForm key={`${pending.x}-${pending.y}-${pending.id || ''}`} pending={pending} cats={pinCats(d)} onSave={savePin} onCancel={() => setPending(null)} /> : null}
                 <ul className="plist">
                   {d.pins.map((p) => (
                     <li key={p.id}>
-                      <i className="badge" style={{ ['--c' as string]: (CATS[p.cat] || CATS.poi).c }}>
-                        {(CATS[p.cat] || CATS.poi).label}
+                      <i className="badge" style={{ ['--c' as string]: pinCat(d, p.cat).c }}>
+                        {pinCat(d, p.cat).label}
                       </i>
                       <span>
                         {p.label} <small className="mute">@pin({p.id})</small>
@@ -674,6 +734,17 @@ export default function Editor({
           </div>
         </div>
       </div>
+      {setupOpen ? (
+        <GuideSetup
+          initial={d.setup}
+          isRun={d.type === 'speedrun'}
+          onSave={(s) => {
+            set({ setup: s });
+            toast(mode === 'new' ? 'Setup saved with your draft' : 'Setup changed. Save changes to keep it.');
+          }}
+          onClose={() => setSetupOpen(false)}
+        />
+      ) : null}
       {reviewing ? (
         <GuideReview
           guideId={mode === 'edit' ? editId : undefined}
@@ -706,20 +777,20 @@ export default function Editor({
   );
 }
 
-function PinForm({ pending, onSave, onCancel }: { pending: Partial<Pin> & { edit?: boolean }; onSave: (label: string, cat: string, note: string) => void; onCancel: () => void }) {
+function PinForm({ pending, cats, onSave, onCancel }: { pending: Partial<Pin> & { edit?: boolean }; cats: Record<string, { label: string; c: string }>; onSave: (label: string, cat: string, note: string) => void; onCancel: () => void }) {
   const [label, setLabel] = useState(pending.label || '');
-  const [cat, setCat] = useState(pending.cat || 'collect');
+  const [cat, setCat] = useState(pending.cat && cats[pending.cat] ? pending.cat : cats.collect ? 'collect' : Object.keys(cats)[0]);
   const [note, setNote] = useState(pending.note || '');
   return (
     <div className="pform">
       <div className="field">
         <label htmlFor="pl">Pin label</label>
-        <input type="text" id="pl" autoFocus maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="For example: Bell Shard 4" />
+        <input type="text" id="pl" autoFocus maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="For example: Chest 4" />
       </div>
       <div className="field">
         <label htmlFor="pc">Category</label>
         <select id="pc" value={cat} onChange={(e) => setCat(e.target.value)}>
-          {Object.entries(CATS).map(([k, v]) => (
+          {Object.entries(cats).map(([k, v]) => (
             <option key={k} value={k}>
               {v.label}
             </option>
