@@ -58,6 +58,8 @@ export type EntryInfo = {
   unverified?: boolean;
   x?: number | null;
   y?: number | null;
+  /** the spot came from a guide step's map pin ("guideId|pinId"), not from the item itself */
+  pinFrom?: string;
   /** storage path of a picture */
   image?: string | null;
   /** extra facts: style, era, price… */

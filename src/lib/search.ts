@@ -2,6 +2,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { render } from './format';
 import { cleanWhere } from './entries';
+import { expandQuery, matchesAny } from './aliases';
 import type { GuideDoc } from './types';
 
 export type SearchResult = {
@@ -14,26 +15,32 @@ export type SearchResult = {
 const clean = (q: string) => q.replace(/[%,()*\\"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
 
 /** Searches games, guides, every guide step and every compendium entry (with its map pin). */
-export async function searchAll(sb: SupabaseClient, raw: string, gameId?: string): Promise<SearchResult & { q: string }> {
+export async function searchAll(sb: SupabaseClient, raw: string, gameId?: string): Promise<SearchResult & { q: string; qs: string[] }> {
   const q = clean(raw);
-  const empty = { q, games: [], guides: [], steps: [], entries: [] };
+  const empty = { q, qs: [q], games: [], guides: [], steps: [], entries: [] };
   if (q.length < 2) return empty;
   const like = `%${q}%`;
-  const words = q.toLowerCase().split(' ');
-  const hit = (t: string) => {
-    const s = t.toLowerCase();
-    return words.every((w) => s.includes(w));
-  };
+  // the whole catalogue is small: read it once to know short names ("gta 6", "botw") and match games
+  const { data: allGames } = await sb.from('games').select('id,name,series,release_year').order('name').limit(2000);
+  const qs = expandQuery(q, allGames || []);
+  const hit = (t: string) => matchesAny(t, qs);
 
-  let gq = sb.from('games').select('id,name,series').ilike('name', like).order('name').limit(8);
   let guq = sb.from('guides').select('id,title,body,pins,images,map,game_id,game:games(name)').eq('status', 'published').limit(300);
   let eq = sb.from('compendium_entries').select('key,name,category,location,note,details,map_x,game_id,section_id').or(`name.ilike.${like},location.ilike.${like},note.ilike.${like},category.ilike.${like}`).limit(60);
   if (gameId) {
-    gq = gq.eq('id', gameId);
     guq = guq.eq('game_id', gameId);
     eq = eq.eq('game_id', gameId);
   }
-  const [{ data: games }, { data: guides }, { data: ents }] = await Promise.all([gameId ? Promise.resolve({ data: [] }) : gq, guq, eq]);
+  const [{ data: guides }, { data: ents }] = await Promise.all([guq, eq]);
+  // games with a guide first, then the newest
+  const guided = new Set((guides || []).map((g) => g.game_id));
+  const games = gameId
+    ? []
+    : (allGames || [])
+        .filter((g) => hit(g.name))
+        .sort((a, b) => +guided.has(b.id) - +guided.has(a.id) || (b.release_year || 0) - (a.release_year || 0))
+        .slice(0, 8)
+        .map(({ id, name, series }) => ({ id, name, series }));
 
   const gameName = (g: { game?: unknown }) => (g.game as { name: string } | null)?.name || '';
   const out: SearchResult = { games: (games || []) as SearchResult['games'], guides: [], steps: [], entries: [] };
@@ -60,5 +67,5 @@ export async function searchAll(sb: SupabaseClient, raw: string, gameId?: string
     const gn = new Map((gs || []).map((g) => [g.id, g.name]));
     out.entries = rows.map((e) => ({ key: e.key, name: e.name, gameId: e.game_id, game: gn.get(e.game_id) || '', section: sec.get(e.section_id) || '', sub: e.category || '', where: cleanWhere(e.location), onMap: e.map_x != null }));
   }
-  return { q, ...out };
+  return { q, qs, ...out };
 }

@@ -2,7 +2,7 @@
 import { continueReading } from '@/lib/hub';
 import Link from 'next/link';
 import { currentUser } from '@/lib/supabase/server';
-import { listGuides, myProgress } from '@/lib/queries';
+import { listGuides, matchGameIds, myProgress } from '@/lib/queries';
 import { bySeries, GameCard, GuideRow, SortSeg, TypeBadge, TypeChips } from '@/components/bits';
 import { mediaUrl } from '@/lib/media';
 import type { Game } from '@/lib/types';
@@ -18,7 +18,7 @@ export default async function Home(props: PageProps<'/'>) {
     listGuides(sb, { q, type, sort }),
     myProgress(sb, user?.id),
     q
-      ? sb.from('games').select('*').ilike('name', `%${q.replace(/[%,()*\\]/g, ' ').trim()}%`).order('name').limit(24)
+      ? matchGameIds(sb, q).then((ids) => sb.from('games').select('*').in('id', ids.slice(0, 24).concat(['_'])).order('name'))
       : sb.from('games').select('*').order('name').limit(200),
     sb.from('guides').select('game_id').eq('status', 'published').limit(5000),
     q || type ? Promise.resolve([]) : listGuides(sb, { sort: 'new', limit: 10 }),

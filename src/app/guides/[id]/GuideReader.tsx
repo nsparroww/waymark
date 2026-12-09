@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { BOOKSM, fmtDate, render, TRICK_LEVELS, TYPES } from '@/lib/format';
 import { toggleEntry, type CompData } from '@/lib/compendium';
+import { localCompKey, toggleLocal } from '@/lib/localComp';
 import { tipSite } from '@/lib/tips';
 import { GRADE_LABEL, localTrophyKey, sortTrophies, trophySection } from '@/lib/trophies';
 import { mountMap, type MapApi } from '@/lib/map-dom';
@@ -84,10 +85,11 @@ export default function GuideReader({
       gameMap && !hasMap
         ? Object.keys(r.entryChecks)
             .map((k) => comp.entries[k])
-            .filter((e) => e && e.x != null && e.y != null)
+            // a spot borrowed from one of this guide's own step pins is already on the map as that step
+            .filter((e) => e && e.x != null && e.y != null && !e.pinFrom?.startsWith(guide.id + '|'))
             .map((e) => ({ id: 'e:' + e.key, x: e.x!, y: e.y!, label: e.name, note: e.location, color: e.color, group: e.sectionName, href: `/games/${game.id}/compendium/${e.key}`, image: e.image }))
         : [],
-    [gameMap, hasMap, r.entryChecks, comp.entries, game.id],
+    [gameMap, hasMap, r.entryChecks, comp.entries, game.id, guide.id],
   );
   const guidePins = useMemo(() => [...stepPins, ...entryPins], [stepPins, entryPins]);
   const [stepMap, setStepMap] = useState<string | null>(null);
@@ -233,11 +235,21 @@ export default function GuideReader({
     const m = new Set<string>();
     let top = '';
     for (const t of r.toc) {
-      if (t.lv === 1) top = t.id;
+      if (t.lv < 2) top = t.lv === 1 ? t.id : '';
       if (hidden.has(top)) m.add(t.id);
     }
     return m;
   }, [r.toc, hidden]);
+  // a chapter ("# Chapter 1") counts the steps of every mission under it
+  const chapSteps = useMemo(() => {
+    const m: Record<string, string[]> = {};
+    let ch = '';
+    for (const t of r.toc) {
+      if (t.lv === 0) m[(ch = t.id)] = [];
+      else if (t.lv === 1 && ch) m[ch].push(...(r.sec[t.id] || []));
+    }
+    return m;
+  }, [r.toc, r.sec]);
   const sfLabel = useCallback((id: string) => `Mission ${order.indexOf(id) + 1}`, [order]);
   const reveal = useCallback(
     (id: string) => {
@@ -335,7 +347,16 @@ export default function GuideReader({
     ls.set(localTrophyKey(game.id), [...n]);
   }
   const entryKeys = Object.keys(comp.entries).filter((k) => !troKeys.has(k));
-  const compCount = signedIn ? entryKeys.filter(hasEntry).length : 0;
+  const compCount = entryKeys.filter(hasEntry).length;
+  // not signed in: items collected by hand in this browser, and steps ticked in this browser in other guides
+  useEffect(() => {
+    if (signedIn) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage, read after hydration
+    setManual(new Set(ls.get<string[]>(localCompKey(game.id), [])));
+    const els = new Set<string>();
+    for (const links of Object.values(comp.linked)) for (const l of links) if (l.gid !== guide.id && ls.get<string[]>('wm:p:' + l.gid, []).includes(l.cid)) els.add(l.gid + '|' + l.cid);
+    setDoneElsewhere(els);
+  }, [signedIn, game.id, guide.id, comp.linked]);
 
   const pinFound = useCallback(
     (pid: string) => {
@@ -692,7 +713,8 @@ export default function GuideReader({
     const on = !hasEntry(key);
     const here = (comp.linked[key] || []).filter((l) => l.gid === guide.id).map((l) => l.cid);
     try {
-      await toggleEntry(supabaseBrowser(), comp, key, on);
+      if (signedIn) await toggleEntry(supabaseBrowser(), comp, key, on);
+      else toggleLocal(game.id, comp, key, on);
       if (here.length) {
         const next = new Set(doneRef.current);
         here.forEach((c) => (on ? next.add(c) : next.delete(c)));
@@ -850,7 +872,7 @@ export default function GuideReader({
             ) : null}
             {entryKeys.length && !isRun ? (
               <Link className="btn sm" href={`/games/${game.id}/compendium`}>
-                <span dangerouslySetInnerHTML={{ __html: BOOKSM }} /> Compendium{signedIn ? ` ${compCount}/${entryKeys.length}` : ''}
+                <span dangerouslySetInnerHTML={{ __html: BOOKSM }} /> Compendium {`${compCount}/${entryKeys.length}`}
               </Link>
             ) : null}
             <button type="button" className="btn sm" aria-expanded={showMore} onClick={() => setShowMore(!showMore)}>
@@ -971,7 +993,7 @@ export default function GuideReader({
         <nav className={`toc ${sheet === 'toc' ? 'open' : ''}`} aria-label="Contents">
           <h2>Contents</h2>
           {r.toc.map((t) => {
-            const ids = t.lv === 1 ? r.sec[t.id] || [] : [];
+            const ids = t.lv === 1 ? r.sec[t.id] || [] : t.lv === 0 ? chapSteps[t.id] || [] : [];
             const d = ids.filter((c) => done.has(c)).length;
             if (tocHidden.has(t.id) && t.lv !== 1) return null;
             const hid = tocHidden.has(t.id);
@@ -979,7 +1001,7 @@ export default function GuideReader({
               <button
                 key={t.id}
                 type="button"
-                className={`${t.lv === 2 ? 'l2' : ''} ${activeSec === t.id ? 'on' : ''}`}
+                className={`${t.lv === 2 ? 'l2' : t.lv === 0 ? 'l0' : ''} ${activeSec === t.id ? 'on' : ''}`}
                 onClick={() => {
                   setSheet('');
                   document.getElementById(t.id)?.scrollIntoView({ behavior: 'smooth' });

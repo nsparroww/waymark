@@ -11,6 +11,10 @@ export const esc = (s: unknown) =>
 export const slug = (s: string) =>
   String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'x';
 
+/** A compendium key: like slug, but "Übermacht" becomes "ubermacht" rather than losing its first letter.
+ * (slug itself stays as it is: step ids are made from it, and readers' ticks are stored by those ids.) */
+export const keySlug = (s: string) => slug(String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, ''));
+
 export const TYPES = {
   complete: { label: '100%', c: '#ff5a1f' },
   story: { label: 'Story', c: '#2b6cb0' },
@@ -70,7 +74,8 @@ export type Rendered = {
   legend: { mark: string; text: string; tag: string }[];
 };
 
-type Ctx = Rendered & { g: GuideDoc; entries: Record<string, EntryInfo>; cur: string | null; ids: Record<string, 1> };
+type OpenPart = { keys: string[]; start: number } | null;
+type Ctx = Rendered & { g: GuideDoc; entries: Record<string, EntryInfo>; cur: string | null; ids: Record<string, 1>; open: { mission: OpenPart; chapter: OpenPart } };
 
 const TAG_RE = /@(pin|entry)\([\w-]+\)|@tag\([\w .+-]{1,30}\)/g;
 /** a step tag, such as @tag(Ultimate Edition), for readers' route filters */
@@ -120,6 +125,21 @@ function inl(raw: string, ctx: Ctx) {
         : `<button type="button" class="pinchip" data-pin="${esc(id)}" style="--pc:${(CATS[p.cat] || CATS.poi).c}">${PINSVG}${esc(p.label)}</button>`
       : '<span class="pinchip miss">missing pin</span>';
   });
+}
+
+/** "Chapter 1", "Act II", "Part 3: The Keys", "Episode 2"… */
+export const isChapter = (t: string) => /^(chapter|act|part|episode|book)\s+([0-9]+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten)\b/i.test(t.trim());
+
+/** Links a heading's @entry(...) to the last step under it, once that part ends. */
+function closePart(ctx: Ctx, kind: 'mission' | 'chapter') {
+  const p = ctx.open[kind];
+  ctx.open[kind] = null;
+  if (!p || !p.keys.length || ctx.checks.length <= p.start) return;
+  const last = ctx.checks[ctx.checks.length - 1];
+  for (const k of p.keys) {
+    if (!(ctx.entryChecks[k] ||= []).includes(last)) ctx.entryChecks[k].push(last);
+    if (!(ctx.checkEntries[last] ||= []).includes(k)) ctx.checkEntries[last].push(k);
+  }
 }
 
 function uid(ctx: Ctx, base: string) {
@@ -277,16 +297,27 @@ function block(lines: string[], ctx: Ctx, top: boolean) {
     }
     if ((m = t.match(/^(#{1,3})\s+(.+)$/))) {
       fl();
-      const lv = m[1].length,
-        id = uid(ctx, 's-' + slug(m[2]));
+      const lv = m[1].length;
+      // "# Gone Fishing @entry(t-trophy)": the trophy (or item) ticks with the mission's last step
+      const keys = [...m[2].matchAll(/@entry\(([\w-]+)\)/g)].map((x) => x[1]);
+      const text = m[2].replace(TAG_RE, '').replace(/\s+/g, ' ').trim() || m[2];
+      const chap = top && lv === 1 && isChapter(text);
+      const id = uid(ctx, 's-' + slug(text));
+      if (top && lv === 1) {
+        closePart(ctx, 'mission');
+        if (chap) closePart(ctx, 'chapter');
+        ctx.open[chap ? 'chapter' : 'mission'] = { keys, start: ctx.checks.length };
+      }
       if (top && lv < 3) {
-        ctx.toc.push({ id, lv, text: m[2] });
+        // a chapter ("# Chapter 1") groups the missions after it: it is not a mission itself
+        ctx.toc.push({ id, lv: chap ? 0 : lv, text });
         if (lv === 1) {
-          ctx.cur = id;
-          ctx.sec[id] = [];
+          ctx.cur = chap ? null : id;
+          if (!chap) ctx.sec[id] = [];
         }
       }
-      out += `<h${lv + 1} id="${id}">${inl(m[2], ctx)}</h${lv + 1}>`;
+      const chips = keys.map((k) => ctx.entries[k] ? `@entry(${k})` : '').filter(Boolean).join(' ');
+      out += `<h${lv + 1} id="${id}"${chap ? ' class="chap"' : ''}>${inl(text, ctx)}${chips ? ` <span class="hentry" title="Ticks when you tick this part's last step">${inl(chips, ctx)}</span>` : ''}</h${lv + 1}>`;
       continue;
     }
     if ((m = t.match(/^!\[(.*?)\]\(img:([\w-]+)\)$/))) {
@@ -369,6 +400,7 @@ export function render(g: GuideDoc, entries: Record<string, EntryInfo> = {}): Re
     legend: [],
     cur: null,
     ids: {},
+    open: { mission: null, chapter: null },
   };
   const lines = String(g.body || '').split(/\r?\n/);
   // the key is read first, so steps above it are tagged too
@@ -379,6 +411,8 @@ export function render(g: GuideDoc, entries: Record<string, EntryInfo> = {}): Re
     for (const k of parseKey(inner)) if (!ctx.legend.some((o) => bare(o.mark) === bare(k.mark))) ctx.legend.push(k);
   }
   ctx.html = block(lines, ctx, true);
+  closePart(ctx, 'mission');
+  closePart(ctx, 'chapter');
   // key filters come first, in the key's order, then the author's own @tags
   const keyTags = ctx.legend.map((k) => k.tag).filter((t) => ctx.tags.includes(t));
   ctx.tags = [...keyTags, ...ctx.tags.filter((t) => !keyTags.includes(t))];

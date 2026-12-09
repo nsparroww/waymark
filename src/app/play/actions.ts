@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { currentUser } from '@/lib/supabase/server';
-import { guideStats, slug } from '@/lib/format';
+import { guideStats, keySlug } from '@/lib/format';
 import { isType } from '@/lib/queries';
 import { collectibleStep, parseCollectible, parseNotes, type NoteCollectible } from '@/lib/shorthand';
 import type { Detail, GuideDoc, Pin } from '@/lib/types';
@@ -235,7 +235,7 @@ async function addEntries(sb: SupabaseClient, gameId: string, sectionId: string,
       plan.push({ row: pending.get(n)! });
       continue;
     }
-    const base = slug(c.name).slice(0, 56) || 'entry';
+    const base = keySlug(c.name).slice(0, 56) || 'entry';
     let key = base;
     for (let k = 2; used.has(key); k++) key = `${base}-${k}`;
     used.add(key);
