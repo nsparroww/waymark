@@ -94,6 +94,7 @@ const DRAFT_KEY = 'wm:draft:new';
 export default function Editor({
   games,
   userId,
+  paid = false,
   initial,
   mode,
   editId,
@@ -102,6 +103,8 @@ export default function Editor({
 }: {
   games: PickGame[];
   userId: string;
+  /** a paying member: can use the AI review */
+  paid?: boolean;
   initial: Draft | null;
   mode: 'new' | 'edit' | 'fork';
   editId?: string;
@@ -369,7 +372,7 @@ export default function Editor({
               </button>
             ) : null}
             <button type="button" className="btn" onClick={() => setReviewing(true)} title="An AI editor reads your guide and says where it could improve">
-              ✨ Review my guide
+              ✨ Review my guide{paid ? '' : ' 🔒'}
             </button>
             {mode === 'edit' && editId ? (
               <button type="button" className="btn danger-t" onClick={remove} disabled={busy}>
@@ -674,6 +677,7 @@ export default function Editor({
       {reviewing ? (
         <GuideReview
           guideId={mode === 'edit' ? editId : undefined}
+          paid={paid}
           draft={{ title: d.title, type: d.type, gameId: d.game }}
           body={d.body}
           onSaveBody={async (next) => {

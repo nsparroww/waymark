@@ -1112,3 +1112,4 @@ html[data-sd=down] .scrolljump{opacity:0;pointer-events:none}
 .insbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px max(10px,calc((100% - 860px)/2 + 10px)) 0;font-size:13.5px}
 .insbar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .insbar b{color:var(--blaze-ink)}
+.rv-lock{border:1px dashed var(--line);border-radius:12px;padding:12px 14px}

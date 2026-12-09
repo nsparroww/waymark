@@ -47,6 +47,7 @@ const SECTION_IDEAS = ['Collectibles', 'Story missions', 'Side missions', 'Activ
 
 export default function PlayClient({
   userId,
+  paid = false,
   guide,
   game,
   sections: initialSections,
@@ -54,6 +55,8 @@ export default function PlayClient({
   gameMap,
 }: {
   userId: string;
+  /** a paying member: can use the AI review */
+  paid?: boolean;
   guide: { id: string; title: string; body: string; images: Record<string, string>; status: string; gameId: string; pins?: Pin[]; spoilerFree?: boolean; sessionLog?: boolean };
   game: Pick<Game, 'id' | 'name' | 'art' | 'cover_url'>;
   sections: { id: string; name: string; totals?: Totals; mine?: boolean }[];
@@ -680,7 +683,7 @@ export default function PlayClient({
               ✓ Check my guide
             </button>
             <button type="button" className="btn" onClick={() => setReviewing(true)} title="An AI editor reads your guide and says where it could improve">
-              ✨ Review my guide
+              ✨ Review my guide{paid ? '' : ' 🔒'}
             </button>
             <button type="button" className="btn" onClick={() => setShowOpts('opts')}>
               ⚙ Options
@@ -1050,7 +1053,7 @@ export default function PlayClient({
           onClose={() => setChecking(false)}
         />
       ) : null}
-      {reviewing ? <GuideReview guideId={guide.id} body={body} onSaveBody={saveBody} onOpenLine={openLine} onClose={() => setReviewing(false)} /> : null}
+      {reviewing ? <GuideReview guideId={guide.id} paid={paid} body={body} onSaveBody={saveBody} onOpenLine={openLine} onClose={() => setReviewing(false)} /> : null}
       {showShots ? (
         <ShotInbox
           userId={userId}

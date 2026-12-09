@@ -2,7 +2,7 @@
 // of their own saved guide (guideId), or of a new draft not saved yet (body + title, type, gameId).
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/supabase/server';
-import { MAX_REVIEW_CHARS, ReviewError, reviewGuide } from '@/lib/review';
+import { MAX_REVIEW_CHARS, ReviewError, canReview, reviewGuide } from '@/lib/review';
 
 export const maxDuration = 300;
 
@@ -13,6 +13,7 @@ const COOLDOWN_MS = 30_000;
 export async function POST(request: Request) {
   const { sb, user } = await currentUser();
   if (!user) return NextResponse.json({ error: 'Sign in to review your guide.' }, { status: 401 });
+  if (!(await canReview(sb, user.id))) return NextResponse.json({ error: 'AI review is for paying members.', paid: false }, { status: 402 });
   const input = (await request.json().catch(() => null)) as { guideId?: unknown; body?: unknown; title?: unknown; type?: unknown; gameId?: unknown } | null;
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
   const guideId = str(input?.guideId);

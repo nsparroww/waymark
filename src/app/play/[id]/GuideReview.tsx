@@ -26,6 +26,7 @@ function lineOf(body: string, quote: string): number {
 
 export default function GuideReview({
   guideId,
+  paid,
   draft,
   body,
   onSaveBody,
@@ -34,6 +35,8 @@ export default function GuideReview({
 }: {
   /** a saved guide's id; a new draft is reviewed from `draft` instead */
   guideId?: string;
+  /** a paying member; everyone else sees what the review does and that it is for members */
+  paid: boolean;
   draft?: { title: string; type: string; gameId: string };
   body: string;
   onSaveBody: (next: string, msg: string) => Promise<boolean>;
@@ -116,7 +119,19 @@ export default function GuideReview({
           </button>
         </div>
 
-        {!saved && !running ? (
+        {!paid ? (
+          <div className="rv-intro rv-lock">
+            <p style={{ margin: 0 }}>
+              <b>🔒 AI review is for paying members.</b>
+            </p>
+            <p style={{ margin: 0 }}>An AI editor reads your whole guide and tells you where it could be better: typos, steps that are hard to follow, missing info and structure. Typos get a one-tap fix.</p>
+            <p className="mute small" style={{ margin: 0 }}>
+              The free “✓ Check my guide” still catches spelling and common slips.
+            </p>
+          </div>
+        ) : null}
+
+        {paid && !saved && !running ? (
           <div className="rv-intro">
             <p style={{ margin: 0 }}>An AI editor reads your whole guide and tells you where it could be better: typos, steps that are hard to follow, missing info and structure.</p>
             <p className="mute small" style={{ margin: 0 }}>
@@ -143,7 +158,7 @@ export default function GuideReview({
           </p>
         ) : null}
 
-        {saved && !running ? (
+        {paid && saved && !running ? (
           <>
             <div className="rv-sum">
               <p style={{ margin: 0 }}>{saved.review.summary}</p>
