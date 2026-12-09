@@ -707,7 +707,8 @@ export default function GuideReader({
       .filter((x) => x.e)
       .filter((x, i, a) => a.findIndex((y) => y.k === x.k) === i);
     const at = curMission ? order.indexOf(curMission.id) : 0;
-    const miss = r.missables.find((m) => m.sec && order.indexOf(m.sec) >= at && missLeft(m.sec, done) > 0) || null;
+    // a missable in a part with no steps of its own (a heads-up box) counts until you scroll past it
+    const miss = r.missables.find((m) => m.sec && order.indexOf(m.sec) >= at && (!(r.sec[m.sec] || []).length || missLeft(m.sec, done) > 0)) || null;
     return { ids, left, items, miss };
   }, [sideOn, curMission, r.sec, r.checkEntries, r.missables, comp.entries, done, order, missLeft]);
   const jumpStep = useCallback((c: string) => {
@@ -1128,7 +1129,7 @@ export default function GuideReader({
               ) : null}
               {entryKeys.length && !isRun ? (
                 <Link className="btn sm" href={`/games/${game.id}/compendium`}>
-                  <span dangerouslySetInnerHTML={{ __html: BOOKSM }} /> {`${compCount}/${entryKeys.length}`}
+                  <span dangerouslySetInnerHTML={{ __html: BOOKSM }} /> Compendium {`${compCount}/${entryKeys.length}`}
                 </Link>
               ) : null}
             </div>
