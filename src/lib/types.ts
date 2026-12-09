@@ -1,3 +1,5 @@
+import type { GuideSetup } from './setup';
+
 export type GuideType = 'complete' | 'story' | 'lore' | 'speedrun' | 'collect' | 'boss';
 
 export type Pin = { id: string; x: number; y: number; cat: string; label: string; note?: string };
@@ -14,6 +16,8 @@ export type GuideDoc = {
   pins: Pin[];
   images: Record<string, string>;
   map: MapSpec | null;
+  /** the writer's own setup: section name, markers, tags, pin types, tools (migration 20261209000400) */
+  setup?: GuideSetup | null;
 };
 
 export type Game = {

@@ -1112,3 +1112,70 @@ html[data-sd=down] .scrolljump{opacity:0;pointer-events:none}
 .insbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px max(10px,calc((100% - 860px)/2 + 10px)) 0;font-size:13.5px}
 .insbar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .insbar b{color:var(--blaze-ink)}
+
+/* ---------------------------------------------------------------- 2026-12 tidy: guide header, steps, editor, Guide setup */
+/* guide header: one meta line, progress and next step together, one row of tools */
+.ghead{padding-block:22px 14px}
+.ghead h1{margin:8px 0 10px;text-wrap:balance}
+.gmeta{gap:8px 16px}
+.gmeta .btn{min-height:32px;padding:0 10px;font-size:14px}
+.gprog{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-top:14px;max-width:880px}
+.gprog .prog{margin:0;flex:1 1 260px;max-width:420px}
+.gprog .bar{height:8px}
+.gnext{flex:1 1 300px;min-width:0;display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 8px 6px 14px;border-radius:10px;border:1px solid color-mix(in srgb,var(--blaze) 35%,transparent);background:color-mix(in srgb,var(--blaze) 9%,var(--bg));color:var(--ink);font:inherit;font-size:15px;text-align:left;cursor:pointer;margin:0}
+.gnext small{font-weight:800;color:var(--blaze-ink);font-size:13px;white-space:nowrap}
+.gnext span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gnext>b{flex:none;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--blaze);color:#1a0a03}
+.gnext:hover{border-color:var(--blaze)}
+.gnext.done{cursor:default}
+.gsign{margin:8px 0 0;font-size:13.5px}
+.ghead .tools{margin-top:14px}
+/* the side panel already shows progress and the next step on wide screens */
+@media(min-width:1200px){.ghead.withside .gprog,.ghead.withside .gsign{display:none}}
+@media(max-width:700px){
+  .ghead{padding-block:14px 10px}
+  .ghead h1{font-size:28px;line-height:1.12;margin:6px 0 8px}
+  .gmeta{font-size:14px;gap:6px 12px}
+  .gprog{gap:8px;margin-top:10px}
+  .gprog .prog{flex-basis:100%;max-width:none}
+  .gnext{flex-basis:100%;font-size:14.5px}
+  /* one swipeable row of tools instead of three wrapped rows */
+  .ghead .tools:not(.moretools){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding-inline:16px;mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+  .ghead .tools:not(.moretools)::-webkit-scrollbar{display:none}
+  .ghead .tools .btn{flex:none}
+}
+@media print{.gprog .gnext,.gsign{display:none!important}}
+
+/* steps: light rows with a hairline between them instead of a grey box each */
+.doc ul.checks{gap:0}
+.doc ul.checks>li{margin:0;border-bottom:1px solid var(--line)}
+.doc ul.checks>li:first-child{border-top:1px solid var(--line)}
+.chk{background:none;padding:10px 8px;border-radius:8px;transition:background .15s}
+.chk:hover{background:var(--panel)}
+.chk.here{outline:2px solid var(--blaze);outline-offset:-2px}
+.stepact{opacity:.45}
+@media(hover:hover){.doc li.has-act .stepact{opacity:0}.doc li.has-act:hover .stepact,.stepact:focus-visible,.stepact:has(b){opacity:1}}
+
+/* editor toolbar: everyday tools, this guide type's tools, markers, more */
+.tbar .tt-type{background:color-mix(in srgb,var(--blaze) 9%,var(--panel));border-color:color-mix(in srgb,var(--blaze) 30%,var(--line))}
+.tbar .tt-mark{background:var(--bg)}
+.tbar .tt-more{background:none;border-style:dashed}
+
+/* Guide setup */
+.gsetup{width:min(640px,100%);gap:6px}
+.gsetup .gs-lead{margin:0 0 4px}
+.gsetup section{display:grid;gap:8px;padding:14px 0;border-top:1px solid var(--line)}
+.gsetup h3{margin:0;font-size:16px;font-family:inherit;letter-spacing:0}
+.gsetup small{line-height:1.45}
+.chip.sm{min-height:34px;padding:0 12px;font-size:14px}
+.gs-ideas{gap:6px}
+.gs-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;position:relative}
+.gs-emoji{width:48px;height:44px;border-radius:9px;border:1px solid var(--line);background:var(--panel);font-size:22px;cursor:pointer}
+.gs-pick{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.gs-pick button{width:40px;height:40px;border:0;border-radius:8px;background:var(--panel);font-size:20px;cursor:pointer}
+.gs-pick input{flex:1;min-width:120px;min-height:40px}
+.gs-colors{display:flex;flex-wrap:wrap;gap:4px;max-width:132px}
+.gs-colors button{width:20px;height:20px;border-radius:50%;border:2px solid var(--bg);box-shadow:0 0 0 1px var(--line);cursor:pointer;padding:0}
+.gs-colors button[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
+.gs-acts{display:flex;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid var(--line);position:sticky;bottom:-16px;background:var(--bg);padding-bottom:4px}
+@media(max-width:640px){.gs-colors{max-width:none}.gs-row:has(.gs-colors){grid-template-columns:minmax(0,1fr) auto}.gs-row:has(.gs-colors) .gs-colors{grid-column:1/-1}}

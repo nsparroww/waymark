@@ -21,6 +21,7 @@ const StepMap = dynamic(() => import('@/components/StepMap'), { ssr: false });
 import FollowButton from '@/components/FollowButton';
 import type { GameMap, MapPin } from '@/components/MapView';
 import { isStepPin, STEP_COLOR } from '@/lib/steppins';
+import { partName, toolOn } from '@/lib/setup';
 
 type Meta = { type: GuideType; version: number; updated_at: string; like_count: number; author: string; authorId?: string | null; isMine: boolean };
 
@@ -76,6 +77,9 @@ export default function GuideReader({
   const signedIn = initialProgress !== null;
   const r = useMemo(() => render(guide, comp.entries), [guide, comp.entries]);
   const localKey = 'wm:p:' + guide.id;
+  const setup = guide.setup;
+  const PART = partName(setup);
+  const on = (t: Parameters<typeof toolOn>[1]) => toolOn(setup, t);
   const hasMap = !!(guide.map && guide.pins.length);
   // step pins sit on the game map (guides without their own map)
   const stepPins = useMemo<MapPin[]>(() => (gameMap && !hasMap ? guide.pins.filter(isStepPin).map((p) => ({ id: p.id, x: p.x, y: p.y, label: p.label, color: STEP_COLOR, group: 'Steps' })) : []), [gameMap, hasMap, guide.pins]);
@@ -250,7 +254,7 @@ export default function GuideReader({
     }
     return m;
   }, [r.toc, r.sec]);
-  const sfLabel = useCallback((id: string) => `Mission ${order.indexOf(id) + 1}`, [order]);
+  const sfLabel = useCallback((id: string) => `${PART} ${order.indexOf(id) + 1}`, [order, PART]);
   const reveal = useCallback(
     (id: string) => {
       setOpened((o) => {
@@ -332,7 +336,7 @@ export default function GuideReader({
   const [troOpen, setTroOpen] = useState(false);
   // speedrun guides: the 100% tools (trophies, compendium, collectibles filter) are hidden
   const isRun = meta.type === 'speedrun';
-  const showTro = trophies.length > 0 && !isRun;
+  const showTro = trophies.length > 0 && !isRun && on('trophies');
   const [trickList, setTrickList] = useState(false);
   const [troShow, setTroShow] = useState<Set<string>>(() => new Set());
   async function toggleTrophy(key: string) {
@@ -697,7 +701,7 @@ export default function GuideReader({
   }, [r, activeSec]);
 
   // --- desktop side panel (wide screens, guides on the game map): where you are and what's left here
-  const sideOn = !hasMap && !isRun && r.checks.length > 0;
+  const sideOn = !hasMap && !isRun && r.checks.length > 0 && on('side');
   const side = useMemo(() => {
     if (!sideOn) return null;
     const ids = curMission ? r.sec[curMission.id] || [] : [];
@@ -798,13 +802,13 @@ export default function GuideReader({
 
   return (
     <>
-      <section className="ghead">
+      <section className={`ghead${side ? ' withside' : ''}`}>
         <div className="wrap">
           <div className="crumb">
             <Link href="/">Browse</Link> / <Link href={`/games/${game.id}`}>{game.name}</Link>
           </div>
           <h1>{guide.title}</h1>
-          <div className="row">
+          <div className="row gmeta">
             <span className="badge" style={{ ['--c' as string]: T.c }}>
               {T.label}
             </span>
@@ -819,57 +823,45 @@ export default function GuideReader({
               )}
             </span>
             {meta.authorId && published ? <FollowButton authorId={meta.authorId} name={meta.author} userId={userId} /> : null}
-            <span>Version {meta.version}</span>
-            <span>Updated {fmtDate(meta.updated_at)}</span>
+            <span title={`Version ${meta.version}`}>Updated {fmtDate(meta.updated_at)}</span>
           </div>
           {r.checks.length ? (
-            <>
+            <div className="gprog">
               <div className="prog">
                 <div className="bar">
                   <b style={{ width: pct + '%' }} />
                 </div>
                 <span>
-                  {doneCount} of {r.checks.length} · {pct}%
+                  {doneCount}/{r.checks.length} · {pct}%
                 </span>
               </div>
-              <div className="next">
-                {nextId ? (
-                  <>
-                    <span>
-                      <b>Next step</b>
-                      {r.checkText[nextId]}
-                    </span>
-                    <button type="button" className="btn sm" onClick={() => goNext()}>
-                      Go to it
-                    </button>
-                  </>
-                ) : (
-                  <span>
-                    <b>All {r.checks.length} steps done.</b>Nice work.
-                  </span>
-                )}
-              </div>
-              {!signedIn ? (
-                <p className="note" style={{ margin: '10px 0 0' }}>
-                  Your ticks are saved in this browser. <Link href={`/login?next=/guides/${guide.id}`}>Sign in</Link> to keep them on every device.
+              {nextId ? (
+                <button type="button" className="gnext" onClick={() => goNext()}>
+                  <small>Next step</small>
+                  <span>{r.checkText[nextId]}</span>
+                  <b aria-hidden="true">→</b>
+                </button>
+              ) : (
+                <p className="gnext done">
+                  <b>All {r.checks.length} steps done.</b> Nice work.
                 </p>
-              ) : null}
-            </>
+              )}
+            </div>
+          ) : null}
+          {!signedIn && r.checks.length ? (
+            <p className="note gsign">
+              Ticks are saved in this browser. <Link href={`/login?next=/guides/${guide.id}`}>Sign in</Link> to keep them everywhere.
+            </p>
           ) : null}
           <div className="tools">
-            {guidePins.length ? (
+            {guidePins.length && on('map') ? (
               <button type="button" className="btn sm" onClick={() => setStepMap('')}>
                 📍 Map · {guidePins.length}
               </button>
             ) : null}
-            {r.checks.length ? (
+            {r.checks.length && on('filter') ? (
               <button type="button" className="btn sm" aria-pressed={showFilt || filtOn} aria-expanded={showFilt} onClick={() => setShowFilt(!showFilt)}>
                 ⚲ Filter{filtOn ? ` · ${shownCount}/${r.checks.length}` : ''}
-              </button>
-            ) : null}
-            {r.toc.filter((t) => t.lv === 1).length > 1 ? (
-              <button type="button" className="btn sm" onClick={() => setUpTo(true)} title="Tick every step up to a mission you have already finished">
-                ✓ I&apos;ve done up to…
               </button>
             ) : null}
             {r.tricks.length ? (
@@ -877,27 +869,17 @@ export default function GuideReader({
                 ⚡ Tricks · {r.tricks.length}
               </button>
             ) : null}
-            {r.missables.length ? (
+            {r.missables.length && on('missables') ? (
               <button type="button" className="btn sm missbtn" onClick={() => setMissList(true)}>
                 ⚠ Missables · {r.missables.length}
               </button>
-            ) : null}
-            {meta.isMine ? (
-              <>
-                <Link className="btn sm" href={`/play/${guide.id}`}>
-                  Play mode
-                </Link>
-                <Link className="btn sm" href={`/write?edit=${guide.id}`}>
-                  Edit guide
-                </Link>
-              </>
             ) : null}
             {showTro ? (
               <button type="button" className="btn sm" onClick={() => setTroOpen(true)}>
                 🏆 Trophies · {troCount}/{troTotal}
               </button>
             ) : null}
-            {entryKeys.length && !isRun ? (
+            {entryKeys.length && !isRun && on('compendium') ? (
               <Link className="btn sm" href={`/games/${game.id}/compendium`}>
                 <span dangerouslySetInnerHTML={{ __html: BOOKSM }} /> Compendium {`${compCount}/${entryKeys.length}`}
               </Link>
@@ -908,6 +890,16 @@ export default function GuideReader({
           </div>
           {showMore ? (
             <div className="tools moretools">
+              {r.toc.filter((t) => t.lv === 1).length > 1 && on('upto') ? (
+                <button type="button" className="btn sm" onClick={() => setUpTo(true)} title={`Tick every step up to a ${PART.toLowerCase()} you have already finished`}>
+                  ✓ I&apos;ve done up to…
+                </button>
+              ) : null}
+              {meta.isMine ? (
+                <Link className="btn sm" href={`/write?edit=${guide.id}`}>
+                  Edit in the full editor
+                </Link>
+              ) : null}
               {r.checks.length ? (
                 <button
                   type="button"
@@ -1109,7 +1101,7 @@ export default function GuideReader({
                 )}
               </div>
             ) : null}
-            {side.miss ? (
+            {side.miss && on('missables') ? (
               <button type="button" className="rs-box rs-miss" onClick={() => jumpTo(side.miss!.id)}>
                 <b>⚠ Missable ahead</b>
                 <span>{side.miss.text}</span>
@@ -1117,7 +1109,7 @@ export default function GuideReader({
               </button>
             ) : null}
             <div className="rs-links">
-              {guidePins.length ? (
+              {guidePins.length && on('map') ? (
                 <button type="button" className="btn sm" onClick={() => setStepMap('')}>
                   📍 Map · {guidePins.length}
                 </button>
@@ -1127,7 +1119,7 @@ export default function GuideReader({
                   🏆 {troCount}/{troTotal}
                 </button>
               ) : null}
-              {entryKeys.length && !isRun ? (
+              {entryKeys.length && !isRun && on('compendium') ? (
                 <Link className="btn sm" href={`/games/${game.id}/compendium`}>
                   <span dangerouslySetInnerHTML={{ __html: BOOKSM }} /> Compendium {`${compCount}/${entryKeys.length}`}
                 </Link>
@@ -1275,7 +1267,7 @@ export default function GuideReader({
         />
       ) : null}
       {upTo ? (
-        <div className="edmodal" role="dialog" aria-modal="true" aria-label="Tick steps up to a mission" onClick={(e) => e.target === e.currentTarget && setUpTo(false)}>
+        <div className="edmodal" role="dialog" aria-modal="true" aria-label={`Tick steps up to a ${PART.toLowerCase()}`} onClick={(e) => e.target === e.currentTarget && setUpTo(false)}>
           <div className="edbox steppanel">
             <div className="sheet-h">
               <b>I&apos;ve finished up to…</b>
@@ -1284,7 +1276,7 @@ export default function GuideReader({
               </button>
             </div>
             <p className="mute small" style={{ margin: 0 }}>
-              Pick the last part you have finished. Every step up to the end of it gets ticked; steps after it stay as they are.
+              Pick the last {PART.toLowerCase()} you have finished. Every step up to the end of it gets ticked; steps after it stay as they are.
             </p>
             <ul className="misslist">
               {r.toc
@@ -1301,7 +1293,7 @@ export default function GuideReader({
                         type="button"
                         onClick={() => {
                           if (!todo.length) return toast('Already all ticked');
-                          if (!confirm(`Tick ${todo.length} step${todo.length === 1 ? '' : 's'} up to the end of “${hidden.has(t.id) ? `Part ${i + 1}` : t.text}”?`)) return;
+                          if (!confirm(`Tick ${todo.length} step${todo.length === 1 ? '' : 's'} up to the end of “${hidden.has(t.id) ? `${PART} ${i + 1}` : t.text}”?`)) return;
                           persist(todo, true);
                           setUpTo(false);
                           toast(`${todo.length} steps ticked`);

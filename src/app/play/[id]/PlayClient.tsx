@@ -26,14 +26,16 @@ import type { MapPin } from '@/components/MapView';
 import { isStepPin, newPinId, pinLabel, STEP_COLOR } from '@/lib/steppins';
 import ShotInbox, { loadShots, type Shot } from './ShotInbox';
 import GuideOptions from './GuideOptions';
-import { addCollectible, addImage, createEntry, appendLines, editBody, pasteNotes, placeEntry, publishDraft, unpublishGuide, deleteGuide, renameDraft, setGameMap, undoLast, type InsertAt, type NewEntry, type PlayResult } from '../actions';
+import GuideSetup from '@/components/GuideSetup';
+import { partName, partPlural, type GuideSetup as Setup } from '@/lib/setup';
+import { saveSetup, addCollectible, addImage, createEntry, appendLines, editBody, pasteNotes, placeEntry, publishDraft, unpublishGuide, deleteGuide, renameDraft, setGameMap, undoLast, type InsertAt, type NewEntry, type PlayResult } from '../actions';
 
 type Mode = 'mission' | 'step' | 'collect' | 'warn' | 'tip' | 'note' | 'photo' | 'paste' | 'map';
 type Undo = { text: string; keys?: string[]; imageKey?: string; label: string };
 
 const MODES: { k: Mode; label: string; icon: string; hint: string }[] = [
-  { k: 'step', label: 'Step', icon: '✓', hint: 'Drive to the marina and talk to Cal' },
-  { k: 'collect', label: 'Compendium', icon: '◆', hint: 'Name, e.g. Hidden package #4' },
+  { k: 'step', label: 'Step', icon: '✓', hint: 'Head through the north gate and talk to the guard' },
+  { k: 'collect', label: 'Compendium', icon: '◆', hint: 'Name, e.g. Hidden chest #4' },
   { k: 'mission', label: 'Mission', icon: '#', hint: 'Mission 3 – Name of the mission' },
   { k: 'warn', label: 'Missable', icon: '!', hint: 'What can be missed, and when it is lost' },
   { k: 'photo', label: 'Photo', icon: '▣', hint: '' },
@@ -54,7 +56,7 @@ export default function PlayClient({
   gameMap,
 }: {
   userId: string;
-  guide: { id: string; title: string; body: string; images: Record<string, string>; status: string; gameId: string; pins?: Pin[]; spoilerFree?: boolean; sessionLog?: boolean };
+  guide: { id: string; title: string; body: string; images: Record<string, string>; status: string; gameId: string; pins?: Pin[]; spoilerFree?: boolean; sessionLog?: boolean; setup?: Setup | null };
   game: Pick<Game, 'id' | 'name' | 'art' | 'cover_url'>;
   sections: { id: string; name: string; totals?: Totals; mine?: boolean }[];
   entries: NewEntry[];
@@ -69,6 +71,11 @@ export default function PlayClient({
   const [status, setStatus] = useState(guide.status);
   const [opts, setOpts] = useState({ spoilerFree: !!guide.spoilerFree, log: !!guide.sessionLog });
   const [showOpts, setShowOpts] = useState<'' | 'opts' | 'log'>('');
+  const [setup, setSetup] = useState<Setup>(guide.setup || {});
+  const [setupOpen, setSetupOpen] = useState(false);
+  const PART = partName(setup);
+  const modes = useMemo(() => MODES.map((m) => (m.k === 'mission' ? { ...m, label: PART, hint: `${PART} 3 – Name` } : m)), [PART]);
+  const kindLabel = (k: string) => (k === 'mission' ? PART : KIND_LABEL[k]);
   const [sections, setSections] = useState(initialSections);
   const [entries, setEntries] = useState(initialEntries);
   const [gpins, setGpins] = useState<Pin[]>(guide.pins || []);
@@ -200,7 +207,7 @@ export default function PlayClient({
   const unplaced = entries.filter((e) => e.x == null);
   // compendium pins plus this guide's step pins, for every map in Play mode
   const mapPins = useMemo<MapPin[]>(() => [...pins, ...gpins.filter(isStepPin).map((p) => ({ id: 'step:' + p.id, x: p.x, y: p.y, label: p.label, color: STEP_COLOR, group: 'Steps of this guide' }))], [pins, gpins]);
-  const r = useMemo(() => render({ id: guide.id, game_id: guide.gameId, title, body, pins: gpins, images, map: null }, entryMap), [guide.id, guide.gameId, title, body, images, entryMap, gpins]);
+  const r = useMemo(() => render({ id: guide.id, game_id: guide.gameId, title, body, pins: gpins, images, map: null, setup }, entryMap), [guide.id, guide.gameId, title, body, images, entryMap, gpins, setup]);
   const missables = (body.match(/^:::warn/gm) || []).length;
   const linked = Object.keys(r.entryChecks).length;
   const unverified = (body.match(/^[-*] \[[ x]\] \?\s/gim) || []).length;
@@ -358,8 +365,8 @@ export default function PlayClient({
           stepPins = [...gpins.filter(isStepPin), { id: pid, x: spot.x, y: spot.y, cat: 'step', label: pinLabel(add) }];
         }
         const res = await appendLines(guide.id, add, stepPins, at);
-        if (apply(res, { text: add, label: MODES.find((x) => x.k === mode)!.label.toLowerCase() }, !!at)) {
-          inserted(add, `${MODES.find((x) => x.k === mode)!.label} added`);
+        if (apply(res, { text: add, label: modes.find((x) => x.k === mode)!.label.toLowerCase() }, !!at)) {
+          inserted(add, `${modes.find((x) => x.k === mode)!.label} added`);
           setText('');
           setUnv(false);
           setSpot(null);
@@ -460,7 +467,7 @@ export default function PlayClient({
     const b = blocks[openBlock.i];
     const e = toEditable(b);
     const mineEntries = e.entries.map((k) => entries.find((x) => x.key === k)).filter((x): x is NewEntry => !!x);
-    if (!confirm(`Delete this ${KIND_LABEL[b.kind].toLowerCase()}?`)) return;
+    if (!confirm(`Delete this ${kindLabel(b.kind).toLowerCase()}?`)) return;
     if (!(await saveBody(replaceLines(body, b.start, b.end, ''), 'Deleted'))) return;
     setOpenBlock(null);
     setDraft(null);
@@ -639,7 +646,7 @@ export default function PlayClient({
       </div>
     ) : null;
 
-  const current = MODES.find((m) => m.k === mode);
+  const current = modes.find((m) => m.k === mode);
   const needsSection = mode === 'collect' || (mode === 'step' && toComp) || (mode === 'paste' && (pastePreview?.collect || 0) > 0);
 
   return (
@@ -654,7 +661,7 @@ export default function PlayClient({
             <input className="ph-title" value={title} onChange={(e) => setTitle(e.target.value)} onBlur={saveTitle} aria-label="Guide title" maxLength={160} />
             <div className="ph-stats">
               <span>
-                <b>{r.toc.filter((t) => t.lv === 1).length}</b> sections
+                <b>{r.toc.filter((t) => t.lv === 1).length}</b> {partPlural(setup).toLowerCase()}
               </span>
               <span>
                 <b>{r.checks.length}</b> steps
@@ -681,6 +688,9 @@ export default function PlayClient({
             </button>
             <button type="button" className="btn" onClick={() => setReviewing(true)} title="An AI editor reads your guide and says where it could improve">
               ✨ Review my guide
+            </button>
+            <button type="button" className="btn" onClick={() => setSetupOpen(true)} title="Your own section name, emoji markers, tags, pin types and reader tools">
+              🧩 Guide setup
             </button>
             <button type="button" className="btn" onClick={() => setShowOpts('opts')}>
               ⚙ Options
@@ -745,7 +755,7 @@ export default function PlayClient({
                       secKey={SEC_KEY}
                       onEditEntry={(e) => setEditingEntry(e)}
                       map={gmap}
-                      knownTags={r.tags}
+                      knownTags={[...new Set([...r.legend.map((k) => k.tag), ...(setup.tags || []), ...r.tags])]}
                       mapPins={mapPins}
                       spot={stepSpot}
                       onSpot={setStepSpot}
@@ -759,7 +769,7 @@ export default function PlayClient({
                     />
                   ) : (
                     <button type="button" className={'brow k-' + b.kind} onClick={() => startEdit(i)}>
-                      <span className="brow-k">{KIND_LABEL[b.kind]}</span>
+                      <span className="brow-k">{kindLabel(b.kind)}</span>
                       <span className="brow-v doc" dangerouslySetInnerHTML={{ __html: blockHtml[i] }} />
                     </button>
                   )}
@@ -872,7 +882,7 @@ export default function PlayClient({
                   rows={7}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
-                  placeholder={'# Mission 3 – Name\n- Go to the docks, talk to Cal\n! MISSABLE: the gold watch, before mission 5\nC Hidden package – roof of the gas station (photo 12)\n? Shops unlock after this'}
+                  placeholder={'# Mission 3 – Name\n- Cross the bridge, talk to the guard\n! MISSABLE: the silver ring, before mission 5\nC Hidden chest – behind the waterfall (photo 12)\n? Shops unlock after this'}
                 />
                 {pastePreview ? (
                   <div className="mute small">
@@ -1011,7 +1021,7 @@ export default function PlayClient({
           </div>
         ) : null}
         <nav className="playbar" aria-label="Add to the guide">
-          {MODES.map((m) => (
+          {modes.map((m) => (
             <button key={m.k} type="button" className={mode === m.k ? 'on' : ''} onClick={() => open(m.k)} aria-pressed={mode === m.k}>
               <i aria-hidden="true">{m.icon}</i>
               {m.label}
@@ -1027,6 +1037,18 @@ export default function PlayClient({
         <input ref={mapFileRef} type="file" accept="image/*" hidden onChange={(e) => onMapFile(e.target.files)} />
       </div>
       {showPin && gmap ? <StepMap title={`${game.name} map`} map={gmap} pins={mapPins} focus={showPin} onClose={() => setShowPin(null)} /> : null}
+      {setupOpen ? (
+        <GuideSetup
+          initial={setup}
+          onSave={async (s) => {
+            const res = await saveSetup(guide.id, s);
+            if (res.error) return res.error;
+            setSetup(s);
+            toast('Guide setup saved');
+          }}
+          onClose={() => setSetupOpen(false)}
+        />
+      ) : null}
       {showOpts ? (
         <GuideOptions guideId={guide.id} spoilerFree={opts.spoilerFree} log={opts.log} showLog={showOpts === 'log'} onChange={setOpts} onClose={() => setShowOpts('')} toast={toast} />
       ) : null}
@@ -1449,13 +1471,13 @@ function CountLine({ sec, sub, next, onSet }: { sec?: { id: string; name: string
   );
 }
 
-/** Step tags, for readers' route filters ("Ultimate Edition only"). */
+/** Step tags, for readers' route filters ("DLC only"). */
 function TagField({ tags, known, onChange }: { tags: string[]; known: string[]; onChange: (t: string[]) => void }) {
   const [raw, setRaw] = useState(tags.join(', '));
   const sugg = known.filter((k) => !tags.includes(k));
   return (
     <div className="tagfield">
-      <input type="text" value={raw} onChange={(e) => { setRaw(e.target.value); onChange(cleanTags(e.target.value)); }} onBlur={() => setRaw(cleanTags(raw).join(', '))} placeholder="Tags (optional): Ultimate Edition, PS5…" maxLength={120} aria-label="Tags" />
+      <input type="text" value={raw} onChange={(e) => { setRaw(e.target.value); onChange(cleanTags(e.target.value)); }} onBlur={() => setRaw(cleanTags(raw).join(', '))} placeholder="Tags (optional): DLC, Hard mode, ⭐…" maxLength={120} aria-label="Tags" />
       {sugg.length ? (
         <div className="tagsugg">
           {sugg.slice(0, 6).map((k) => (

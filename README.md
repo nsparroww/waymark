@@ -15,6 +15,9 @@ Built with Next.js 16 (App Router) and Supabase (Postgres, auth, storage).
   interactive map (pan, zoom, pinch, filters, found pins), splits timer, helpful votes.
 - **Compendium**: sections and entries per game, created by any signed-in user. Steps tagged
   `@entry(key)` log the entry when ticked, and collecting an entry ticks the step back.
+- **Guide setup**: each guide has its own setup, so nothing from one game shows up in another. Writers name
+  their sections (Mission, Chapter, Level…), pick their own emoji markers and tags, make their own map pin
+  types and switch reader tools off. Lives in the editor and in Play mode.
 - **Editor**: templates per guide type, toolbar, live preview, drag/paste images (resized, uploaded to
   storage), upload a map and click to place pins, compendium link picker, autosaved drafts, edit your own
   guides, "suggest an edit" copies someone else's.
