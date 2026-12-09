@@ -19,6 +19,7 @@ import { supabaseBrowser } from '@/lib/supabase/client';
 import { applyCounts, nextCount, type Totals } from '@/lib/entries';
 import { askTotal, bumpName, saveTotal } from '@/lib/counts';
 import GuideCheck from './GuideCheck';
+import GuideReview from './GuideReview';
 import PlacePin, { type Spot } from '@/components/PlacePin';
 import StepMap from '@/components/StepMap';
 import type { MapPin } from '@/components/MapView';
@@ -127,10 +128,12 @@ export default function PlayClient({
   const [draft, setDraft] = useState<Editable | null>(null);
   const [editingEntry, setEditingEntry] = useState<EditEntry | null>(null);
   const [checking, setChecking] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   // from the checker: open the step (or heading) on a body line in the block editor
   const openLine = (line: number) => {
     const i = splitBlocks(body).findIndex((b) => line >= b.start && line < b.end);
     setChecking(false);
+    setReviewing(false);
     if (i < 0) return;
     setEditMode(true);
     setMode(null);
@@ -675,6 +678,9 @@ export default function PlayClient({
             <button type="button" className="btn" onClick={() => setChecking(true)}>
               ✓ Check my guide
             </button>
+            <button type="button" className="btn" onClick={() => setReviewing(true)} title="An AI editor reads your guide and says where it could improve">
+              ✨ Review my guide
+            </button>
             <button type="button" className="btn" onClick={() => setShowOpts('opts')}>
               ⚙ Options
             </button>
@@ -1043,6 +1049,7 @@ export default function PlayClient({
           onClose={() => setChecking(false)}
         />
       ) : null}
+      {reviewing ? <GuideReview guideId={guide.id} body={body} onSaveBody={saveBody} onOpenLine={openLine} onClose={() => setReviewing(false)} /> : null}
       {showShots ? (
         <ShotInbox
           userId={userId}

@@ -370,7 +370,7 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 /* play mode */
 .play{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
 .playhead{border-bottom:1px solid var(--line);padding:14px 0;background:var(--bg)}
-.playhead .wrap{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center}
+.playhead .wrap{display:grid;grid-template-columns:auto minmax(0,1fr) fit-content(58%);gap:14px;align-items:center}
 .playhead .thumb{width:56px;height:72px;border-radius:8px}
 .ph-title{width:100%;font:800 clamp(20px,2.6vw,28px)/1.2 var(--f-head),sans-serif;border:1px solid transparent;border-radius:8px;padding:2px 6px;margin:2px 0 4px -6px;background:transparent;color:var(--ink)}
 .ph-title:hover,.ph-title:focus{border-color:var(--line);background:var(--panel)}
@@ -725,6 +725,20 @@ a.chip[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var
 .gc-q{margin:0;font-size:13.5px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .gc-a{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
 .gc-a .btn{min-height:38px}
+/* Review my guide (AI) */
+.rview .rv-intro,.rview .rv-sum{display:grid;gap:10px}
+.rv-good{margin:0;padding-left:20px;display:grid;gap:3px;font-size:14.5px}
+.rv-good li::marker{content:'✓  ';color:#15803d}
+.rv-wait{display:flex;gap:10px;align-items:center;padding:18px 0}
+.rv-spin{width:20px;height:20px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--ink);animation:rvspin .8s linear infinite;flex:none}
+@keyframes rvspin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.rv-spin{animation-duration:2.4s}}
+.rv-filters{display:flex;flex-wrap:wrap;gap:6px}
+.rv-filters .chip{min-height:36px;font-size:14px;padding:0 12px}
+.rv-i{--gc:#a16207}.rv-i.s-high{--gc:#c2410c}.rv-i.s-low{--gc:var(--line)}
+.rv-tag{margin:0;font-size:13px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.rv-hi{background:#c2410c;color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:700}
+.rv-sug{margin:0;font-size:14.5px}
 .stepmap{width:min(900px,100%);height:min(640px,100%);grid-template-rows:auto 1fr}
 .stepmap .lmap{height:100%;min-height:300px}
 .pinchip.steppin{font-size:12.5px}

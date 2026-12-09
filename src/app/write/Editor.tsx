@@ -11,6 +11,7 @@ import { saveGuide } from './actions';
 import { deleteGuide } from '../play/actions';
 import GamePicker, { type PickGame } from '@/components/GamePicker';
 import { mediaUrl } from '@/lib/media';
+import GuideReview from '@/app/play/[id]/GuideReview';
 import type { EntryInfo, GuideDoc, GuideType, MapSpec, Pin } from '@/lib/types';
 
 export type Draft = { game: string; newGame: string; type: string; title: string; summary: string; body: string; pins: Pin[]; images: Record<string, string>; map: MapSpec | null };
@@ -122,6 +123,7 @@ export default function Editor({
   const [gameEntries, setEntries] = useState<Record<string, EntryInfo>>({});
   const entries = useMemo(() => (d.game === '__new' ? {} : gameEntries), [d.game, gameEntries]);
   const [sure, setSure] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   const caret = useRef<[number, number] | null>(null);
   const prevRef = useRef<HTMLDivElement>(null);
@@ -366,6 +368,9 @@ export default function Editor({
                 {sure ? 'Tap again to discard' : 'Start over'}
               </button>
             ) : null}
+            <button type="button" className="btn" onClick={() => setReviewing(true)} title="An AI editor reads your guide and says where it could improve">
+              ✨ Review my guide
+            </button>
             {mode === 'edit' && editId ? (
               <button type="button" className="btn danger-t" onClick={remove} disabled={busy}>
                 Delete guide
@@ -666,6 +671,30 @@ export default function Editor({
           </div>
         </div>
       </div>
+      {reviewing ? (
+        <GuideReview
+          guideId={mode === 'edit' ? editId : undefined}
+          draft={{ title: d.title, type: d.type, gameId: d.game }}
+          body={d.body}
+          onSaveBody={async (next) => {
+            set({ body: next });
+            toast(mode === 'edit' ? 'Fixed. Save changes to keep it.' : 'Fixed.');
+            return true;
+          }}
+          onOpenLine={(line) => {
+            setReviewing(false);
+            setTab('write');
+            setTimeout(() => {
+              const el = ta.current;
+              if (!el) return;
+              const at = d.body.split('\n').slice(0, line).join('\n').length + (line ? 1 : 0);
+              el.focus();
+              el.setSelectionRange(at, at + (d.body.split('\n')[line] || '').length);
+            }, 60);
+          }}
+          onClose={() => setReviewing(false)}
+        />
+      ) : null}
       <div className={`toast ${toastMsg ? 'show' : ''}`} role="status" aria-live="polite">
         {toastMsg}
       </div>
