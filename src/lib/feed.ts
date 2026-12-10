@@ -1,4 +1,5 @@
 import { anonDb, SITE } from './site';
+import { guideIdFrom, guidePath } from '@/lib/guide-url';
 
 type Item = { title: string; link: string; guid: string; date: string; text: string };
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -28,10 +29,10 @@ async function items(guideId?: string): Promise<{ items: Item[]; guide?: G }> {
   const [{ data: gs }, { data: ns }] = await Promise.all([gq, nq]);
   const out: Item[] = [];
   for (const g of (gs || []) as unknown as G[]) {
-    out.push({ title: `New guide: ${g.title}`, link: abs(`/guides/${g.id}`), guid: `guide-${g.id}`, date: g.created_at, text: `${g.game?.name ? g.game.name + ' · ' : ''}${g.check_count} steps, by ${who(g)}` });
+    out.push({ title: `New guide: ${g.title}`, link: abs(guidePath(g)), guid: `guide-${g.id}`, date: g.created_at, text: `${g.game?.name ? g.game.name + ' · ' : ''}${g.check_count} steps, by ${who(g)}` });
   }
   for (const n of (ns || []) as unknown as { id: string; note: string; created_at: string; guide: G }[]) {
-    out.push({ title: `${n.guide.title}: ${n.note}`.slice(0, 200), link: abs(`/guides/${n.guide.id}`), guid: `update-${n.id}`, date: n.created_at, text: `${n.note} (by ${who(n.guide)})` });
+    out.push({ title: `${n.guide.title}: ${n.note}`.slice(0, 200), link: abs(guidePath(n.guide)), guid: `update-${n.id}`, date: n.created_at, text: `${n.note} (by ${who(n.guide)})` });
   }
   out.sort((a, b) => (a.date < b.date ? 1 : -1));
   return { items: out.slice(0, 50), guide: ((gs || [])[0] as unknown as G) || undefined };
@@ -42,9 +43,10 @@ export async function siteFeed() {
   return rss('HundroRun: new guides and updates', abs('/'), 'New walkthroughs and what authors added to them.', abs('/feed.xml'), list);
 }
 
-export async function guideFeed(id: string) {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response('Not found', { status: 404 });
+export async function guideFeed(param: string) {
+  const id = await guideIdFrom(anonDb(), param);
+  if (!id) return new Response('Not found', { status: 404 });
   const { items: list, guide } = await items(id);
   if (!guide) return new Response('Not found', { status: 404 });
-  return rss(`${guide.title} · updates`, abs(`/guides/${id}`), `What ${who(guide)} adds to this guide.`, abs(`/guides/${id}/feed.xml`), list);
+  return rss(`${guide.title} · updates`, abs(guidePath(guide)), `What ${who(guide)} adds to this guide.`, abs(`/guides/${id}/feed.xml`), list);
 }

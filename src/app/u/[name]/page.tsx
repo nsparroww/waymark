@@ -1,4 +1,9 @@
 import TipSetting from '@/components/TipSetting';
+import ProfileSetting from '@/components/ProfileSetting';
+import BadgeKit from '@/components/BadgeKit';
+import { guidePath } from '@/lib/guide-url';
+import { SITE } from '@/lib/site';
+import { LinkChips } from '@/components/AuthorLinks';
 import { tipSite } from '@/lib/tips';
 import JsonLd from '@/components/JsonLd';
 import { abs } from '@/lib/seo';
@@ -18,9 +23,11 @@ export async function generateMetadata(props: PageProps<'/u/[name]'>): Promise<M
   const { name } = await props.params;
   if (!ok(name)) return { title: 'Not found' };
   const sb = await supabaseServer();
-  const { data: p } = await sb.from('profiles').select('username').eq('username', name).maybeSingle();
+  const { data: p } = await sb.from('profiles').select('id,username').eq('username', name).maybeSingle();
+  const { data: about } = p ? await sb.from('profiles').select('bio').eq('id', p.id).maybeSingle() : { data: null };
+  const bio = (about?.bio as string | null)?.trim();
   return p
-    ? { title: `${p.username}'s guides`, description: `Walkthroughs and compendium finds by ${p.username} on HundroRun.`, alternates: { canonical: `/u/${encodeURIComponent(p.username)}` } }
+    ? { title: `${p.username}'s guides`, description: (bio ? `${bio} · Walkthroughs by ${p.username} on HundroRun.` : `Walkthroughs and compendium finds by ${p.username} on HundroRun.`).slice(0, 300), alternates: { canonical: `/u/${encodeURIComponent(p.username)}` } }
     : { title: 'Not found' };
 }
 
@@ -39,6 +46,14 @@ export default async function AuthorPage(props: PageProps<'/u/[name]'>) {
   // tip link (none before migration 1500)
   const { data: tp } = await sb.from('profiles').select('tip_url').eq('id', p.id).maybeSingle();
   const tip = (tp?.tip_url as string | null) || null;
+  // bio and links (none before the writer profiles migration)
+  const { data: about } = await sb.from('profiles').select('bio,links').eq('id', p.id).maybeSingle();
+  const bio = (about?.bio as string | null)?.trim() || null;
+  const links = ((about?.links as string[] | null) || []).filter(Boolean);
+  // the games this writer covers, most guides first
+  const games = new Map<string, { id: string; name: string; n: number }>();
+  for (const g of list) if (g.game) games.set(g.game.id, { id: g.game.id, name: g.game.name, n: (games.get(g.game.id)?.n || 0) + 1 });
+  const covered = [...games.values()].sort((a, b) => b.n - a.n);
   return (
     <div className="wrap" style={{ paddingBlock: 24 }}>
       <JsonLd
@@ -47,7 +62,14 @@ export default async function AuthorPage(props: PageProps<'/u/[name]'>) {
             '@type': 'ProfilePage',
             url: abs(`/u/${encodeURIComponent(p.username)}`),
             ...(p.created_at ? { dateCreated: p.created_at } : {}),
-            mainEntity: { '@type': 'Person', name: p.username, url: abs(`/u/${encodeURIComponent(p.username)}`) },
+            mainEntity: {
+              '@type': 'Person',
+              name: p.username,
+              url: abs(`/u/${encodeURIComponent(p.username)}`),
+              ...(bio ? { description: bio } : {}),
+              ...(links.length ? { sameAs: links } : {}),
+              ...(covered.length ? { knowsAbout: covered.map((g) => g.name) } : {}),
+            },
           },
         ]}
       />
@@ -61,6 +83,17 @@ export default async function AuthorPage(props: PageProps<'/u/[name]'>) {
           <p className="mute" style={{ margin: '2px 0 0' }}>
             {list.length} guide{list.length === 1 ? '' : 's'} · {finds ?? 0} compendium find{finds === 1 ? '' : 's'} · on HundroRun since {fmtDate(p.created_at)}
           </p>
+          {bio ? <p className="abio">{bio}</p> : null}
+          <LinkChips links={links} />
+          {covered.length > 1 ? (
+            <p className="agames" aria-label="Games covered">
+              {covered.map((g) => (
+                <Link key={g.id} href={`/games/${g.id}`}>
+                  {g.name}
+                </Link>
+              ))}
+            </p>
+          ) : null}
         </div>
         <FollowButton authorId={p.id} name={p.username} userId={user?.id} small={false} initialCount={typeof followers === 'number' ? followers : 0} />
       </div>
@@ -70,6 +103,8 @@ export default async function AuthorPage(props: PageProps<'/u/[name]'>) {
       </div>
       {user?.id === p.id ? (
         <>
+          <ProfileSetting userId={p.id} bio={bio} links={links} />
+          <BadgeKit origin={SITE} guides={list.map((g) => ({ title: g.title, path: guidePath(g), steps: g.check_count }))} />
           <TipSetting userId={p.id} initial={tip} />
           <p className="mute small">
             This is your public page. <Link href="/inbox">Inbox</Link>

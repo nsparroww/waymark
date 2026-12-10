@@ -2,6 +2,7 @@
 // that read text more reliably than the interactive page. Linked from llms.txt and from each guide's <head>.
 import { TYPES } from './format';
 import type { EntryInfo, GuideType } from './types';
+import { guidePath } from '@/lib/guide-url';
 
 const BOX: Record<string, string> = { key: 'Key', tip: 'Tip', warn: 'Warning', warning: 'Warning', note: 'Note', missable: 'Missable', run: 'Run', trick: 'Trick' };
 
@@ -47,7 +48,7 @@ export function plainBody(body: string, entries: Record<string, EntryInfo> = {})
 export type PlainGuide = { id: string; title: string; type: string; summary?: string | null; body: string; updated_at?: string | null; game: { id: string; name: string } | null; author: string | null };
 
 export function guideMarkdown(g: PlainGuide, site: string, entries: Record<string, EntryInfo> = {}): string {
-  const url = `${site}/guides/${g.id}`;
+  const url = `${site}${guidePath(g)}`;
   const label = TYPES[g.type as GuideType]?.label || 'Full';
   const head = [
     `# ${g.title}`,

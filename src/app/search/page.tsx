@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { supabaseServer } from '@/lib/supabase/server';
 import { searchAll } from '@/lib/search';
+import { guidePath } from '@/lib/guide-url';
 
 export const metadata: Metadata = { title: 'Search' };
 
@@ -57,7 +58,7 @@ export default async function SearchPage(props: PageProps<'/search'>) {
               <ul className="srch-l">
                 {fallback.map((g) => (
                   <li key={g.id}>
-                    <Link className="srch-t" href={`/guides/${g.id}`}>
+                    <Link className="srch-t" href={guidePath(g)}>
                       {g.title}
                     </Link>
                     <div className="mute small">{(g.game as unknown as { name: string } | null)?.name}</div>
@@ -118,7 +119,7 @@ export default async function SearchPage(props: PageProps<'/search'>) {
               <ul className="srch-l">
                 {res.guides.map((g) => (
                   <li key={g.id}>
-                    <Link className="srch-t" href={`/guides/${g.id}`}>
+                    <Link className="srch-t" href={guidePath(g)}>
                       <Mark text={g.title} q={hl} />
                     </Link>
                     <div className="mute small">{g.game}</div>

@@ -1,14 +1,15 @@
 import { anonDb, SITE } from '@/lib/site';
 import { guideMarkdown } from '@/lib/plaintext';
 import { loadCompendium } from '@/lib/compendium';
+import { guideIdFrom } from '@/lib/guide-url';
 
 export const revalidate = 3600;
 
 // /guides/<id>/guide.md: the published guide as plain Markdown, for AI crawlers and answer engines
 export async function GET(_req: Request, ctx: RouteContext<'/guides/[id]/guide.md'>) {
-  const { id } = await ctx.params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response('Not found', { status: 404 });
   const db = anonDb();
+  const id = await guideIdFrom(db, (await ctx.params).id);
+  if (!id) return new Response('Not found', { status: 404 });
   const { data: g } = await db
     .from('guides')
     .select('id,title,type,summary,body,updated_at,game:games(id,name),author:profiles(username)')

@@ -6,6 +6,7 @@ import { bothNames } from './seo';
 import { guideMarkdown } from './plaintext';
 import { loadCompendium } from './compendium';
 import type { GuideType } from './types';
+import { guidePath } from '@/lib/guide-url';
 
 const INTRO = `# HundroRun
 
@@ -48,7 +49,7 @@ export async function llmsIndex(): Promise<string> {
   for (const g of guides) {
     const facts = [g.check_count ? `${g.check_count} steps` : '', g.section_count && g.section_count > 1 ? `${g.section_count} parts` : '', g.author ? `by ${g.author.username}` : '', g.updated_at ? `updated ${g.updated_at.slice(0, 10)}` : ''].filter(Boolean).join(', ');
     const what = `${TYPES[g.type as GuideType]?.label || 'Full'} guide${g.game ? ` for ${bothNames(g.game.name)}` : ''}`;
-    lines.push(`- [${g.title}](${SITE}/guides/${g.id}): ${g.summary?.trim() || what}${facts ? ` (${facts})` : ''}. Plain text: ${SITE}/guides/${g.id}/guide.md`);
+    lines.push(`- [${g.title}](${SITE}${guidePath(g)}): ${g.summary?.trim() || what}${facts ? ` (${facts})` : ''}. Plain text: ${SITE}/guides/${g.id}/guide.md`);
   }
 
   const hubs = (games || []).filter((g) => guidesPer.has(g.id) || count.has(g.id));

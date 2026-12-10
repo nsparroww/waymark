@@ -1,12 +1,12 @@
 import { Analytics } from '@vercel/analytics/next';
-import ThemeSwitch, { THEME_BOOT } from '@/components/ThemeSwitch';
+import ThemeSwitch from '@/components/ThemeSwitch';
 import ScrollJump from '@/components/ScrollJump';
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
-import { followUpdates } from '@/lib/follows';
+import HeaderUser from '@/components/HeaderUser';
+import { AUTH_BOOT, THEME_BOOT } from '@/lib/boot';
 import { SITE } from '@/lib/site';
 import { Archivo, Source_Sans_3, JetBrains_Mono } from 'next/font/google';
-import { currentUser } from '@/lib/supabase/server';
 import './globals.css';
 
 const display = Archivo({ subsets: ['latin'], weight: ['600', '800'], variable: '--f-display' });
@@ -22,6 +22,10 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'HundroRun', statusBarStyle: 'default' },
   twitter: { card: 'summary_large_image' },
   title: { default: 'HundroRun: game walkthroughs, maps & 100% guides', template: '%s · HundroRun' },
+  // Search Console / Bing Webmaster ownership tags: paste the codes into Vercel's environment variables, no code change needed
+  ...(process.env.GOOGLE_SITE_VERIFICATION || process.env.BING_SITE_VERIFICATION
+    ? { verification: { ...(process.env.GOOGLE_SITE_VERIFICATION ? { google: process.env.GOOGLE_SITE_VERIFICATION } : {}), ...(process.env.BING_SITE_VERIFICATION ? { other: { 'msvalidate.01': process.env.BING_SITE_VERIFICATION } } : {}) } }
+    : {}),
   description: 'Walkthroughs written by players: 100% routes with maps and checklists, lore guides that separate canon from theory, and speedrun routes with a splits timer.',
 };
 export const viewport: Viewport = {
@@ -34,19 +38,14 @@ export const viewport: Viewport = {
   ],
 };
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const { sb, user, profile } = await currentUser();
-  // open corrections readers sent about this user's guides (0 until migration 0700 has run)
-  const inbox = user
-    ? ((await sb.from('guide_suggestions').select('id,guides!inner(author_id)', { count: 'exact', head: true }).eq('status', 'open').eq('guides.author_id', user.id)).count ?? 0)
-    : 0;
-  const follow = user ? (await followUpdates(sb, user.id)).updates.length : 0;
-  const badge = inbox + follow;
+// The layout reads no cookies, so public pages can be cached; the signed-in bits load in the browser (HeaderUser).
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     // a saved theme is set on <html> before React loads, hence suppressHydrationWarning
     <html lang="en" className={`${display.variable} ${body.variable} ${mono.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+        <script dangerouslySetInnerHTML={{ __html: AUTH_BOOT }} />
       </head>
       <body>
         <header className="top">
@@ -68,36 +67,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   <path d="M20 20l-4-4" />
                 </svg>
               </Link>
-              {profile ? (
-                <Link href="/inbox" className="navsearch navinbox" aria-label={`Inbox${inbox ? `, ${inbox} new` : ''}`} title="Inbox">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M3 13l3-8h12l3 8v6H3z" />
-                    <path d="M3 13h5l1 2h6l1-2h5" />
-                  </svg>
-                  {badge ? <b className="navbadge">{badge > 99 ? '99+' : badge}</b> : null}
-                </Link>
-              ) : null}
-              <Link href="/games" className="hide-s">
-                Games
-              </Link>
-              {profile ? (
-                <Link href={`/u/${profile.username}`} className="who" aria-label={`Your page: signed in as ${profile.username}`} title={`Signed in as ${profile.username}`}>
-                  <span className="whoav" aria-hidden="true">{profile.username.slice(0, 1).toUpperCase()}</span>
-                  <span className="whoname hide-s">{profile.username}</span>
-                </Link>
-              ) : null}
-              {profile ? (
-                <form action="/auth/signout" method="post" style={{ display: 'inline' }}>
-                  <button className="linkbtn" type="submit" aria-label="Sign out" title="Sign out">
-                    <span className="hide-xs">Sign out</span>
-                    <svg className="show-xs" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 17l5-5-5-5M15 12H4" />
-                    </svg>
-                  </button>
-                </form>
-              ) : (
-                <Link href="/login">Sign in</Link>
-              )}
+              <HeaderUser />
               <Link href="/write" className="cta">
                 Write<span className="hide-s">&nbsp;a guide</span>
               </Link>

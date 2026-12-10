@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ImportGuide from '@/components/ImportGuide';
 import { uniqueId, uploadImage } from '@/lib/upload';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
@@ -558,6 +559,10 @@ export default function Editor({
                 )}
               </div>
             ) : null}
+            <div className="edimport">
+              <ImportGuide hasText={!!d.body.trim() && !Object.values(TPL).includes(d.body)} onImport={(r) => set({ body: r.body, ...(r.title && !d.title.trim() ? { title: r.title } : {}) })} />
+              <span className="mute small">Already wrote this guide somewhere else? Bring it in.</span>
+            </div>
             <textarea
               id="body"
               ref={ta}
