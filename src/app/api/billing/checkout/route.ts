@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   try {
     const session = await stripe().checkout.sessions.create({
       mode: 'subscription',
-      line_items: [{ price: process.env.STRIPE_PRICE_ID!, quantity: 1 }],
+      line_items: [{ price: process.env.STRIPE_PRICE_ID!.trim(), quantity: 1 }],
       client_reference_id: user.id,
       ...(bill?.stripe_customer_id ? { customer: bill.stripe_customer_id } : { customer_email: user.email }),
       subscription_data: { metadata: { user_id: user.id } },
