@@ -11,6 +11,7 @@ import { guideIdFrom, guideKey, guidePath } from '@/lib/guide-url';
 import { query, type Viewer } from '@/lib/viewer';
 import { loadCompendium } from '@/lib/compendium';
 import GuideReader from './GuideReader';
+import { AuthorBox } from '@/components/AuthorLinks';
 import PostUpdate from '@/components/PostUpdate';
 import DeleteGuideButton from '@/components/DeleteGuideButton';
 import { fmtDate, withinDays } from '@/lib/format';
@@ -73,6 +74,10 @@ export const guidePage = (v: Viewer) =>
   // the author's tip link (none before migration 1500)
   const { data: tp } = g.author_id ? await sb.from('profiles').select('tip_url').eq('id', g.author_id).maybeSingle() : { data: null };
   const tipUrl = (tp?.tip_url as string | null) || null;
+  // the writer's bio and links for the box under the guide (none before the writer profiles migration)
+  const { data: about } = g.author_id ? await sb.from('profiles').select('bio,links').eq('id', g.author_id).maybeSingle() : { data: null };
+  const aboutBio = (about?.bio as string | null)?.trim() || null;
+  const aboutLinks = ((about?.links as string[] | null) || []).filter(Boolean);
   const freshNews = news && withinDays(news.created_at, 45) ? news : null;
   const author = (g.author as unknown as { username: string } | null)?.username || g.author_name || 'deleted user';
   const game = g.game as unknown as { id: string; name: string };
@@ -97,7 +102,7 @@ export const guidePage = (v: Viewer) =>
               dateModified: g.updated_at,
               image: abs(`/guides/${g.id}/opengraph-image`),
               author: (g.author as unknown as { username: string } | null)
-                ? { '@type': 'Person', name: author, url: abs(`/u/${encodeURIComponent(author)}`) }
+                ? { '@type': 'Person', name: author, url: abs(`/u/${encodeURIComponent(author)}`), ...(aboutLinks.length ? { sameAs: aboutLinks } : {}) }
                 : { '@type': 'Person', name: author },
               publisher: { '@type': 'Organization', name: 'HundroRun', url: abs('/') },
               about: { '@type': 'VideoGame', name: game.name, url: abs(`/games/${game.id}`) },
@@ -172,6 +177,7 @@ export const guidePage = (v: Viewer) =>
           )}
         </nav>
       ) : null}
+      {g.status === 'published' && (g.author as unknown as { username: string } | null) ? <AuthorBox name={author} bio={aboutBio} links={aboutLinks} /> : null}
     </>
   );
 };
