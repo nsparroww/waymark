@@ -40,7 +40,7 @@ export async function picture(ref: string | null | undefined, w: number, h: numb
 
 // Archivo, the site's display font (SIL Open Font License, see src/assets/fonts)
 let fonts: Promise<{ name: string; data: Buffer; weight: 400 | 700 | 800; style: 'normal' }[]> | null = null;
-const loadFonts = () =>
+export const loadFonts = () =>
   (fonts ||= Promise.all(
     ([400, 700, 800] as const).map(async (weight) => ({ name: 'Archivo', weight, style: 'normal' as const, data: await readFile(join(process.cwd(), 'src/assets/fonts', `archivo-latin-${weight}-normal.woff`)) })),
   ).catch(() => []));

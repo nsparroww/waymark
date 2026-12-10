@@ -1211,3 +1211,7 @@ html[data-sd=down] .scrolljump{opacity:0;pointer-events:none}
 .profset textarea{width:100%;box-sizing:border-box;font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);margin:4px 0 0}
 .profset .tipset-r{margin-top:8px}
 @media (max-width:560px){.abox{gap:12px;padding:14px}.abox .avatar{width:42px;height:42px;font-size:15px;flex:none}}
+/* "Written on HundroRun" badges on the writer's own page */
+.badgekit select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);max-width:100%;margin:6px 0}
+.badgeprev{display:block;margin:10px 0 4px;max-width:320px}.badgeprev img{display:block;width:100%;height:auto;border-radius:12px}
+.badgerow{display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:end;margin-top:12px}.badgerow b{grid-column:1/-1}.badgerow textarea{width:100%;box-sizing:border-box;margin:0}

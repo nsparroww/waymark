@@ -1,5 +1,8 @@
 import TipSetting from '@/components/TipSetting';
 import ProfileSetting from '@/components/ProfileSetting';
+import BadgeKit from '@/components/BadgeKit';
+import { guidePath } from '@/lib/guide-url';
+import { SITE } from '@/lib/site';
 import { LinkChips } from '@/components/AuthorLinks';
 import { tipSite } from '@/lib/tips';
 import JsonLd from '@/components/JsonLd';
@@ -101,6 +104,7 @@ export default async function AuthorPage(props: PageProps<'/u/[name]'>) {
       {user?.id === p.id ? (
         <>
           <ProfileSetting userId={p.id} bio={bio} links={links} />
+          <BadgeKit origin={SITE} guides={list.map((g) => ({ title: g.title, path: guidePath(g), steps: g.check_count }))} />
           <TipSetting userId={p.id} initial={tip} />
           <p className="mute small">
             This is your public page. <Link href="/inbox">Inbox</Link>

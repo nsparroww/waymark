@@ -136,6 +136,11 @@ export const guidePage = (v: Viewer) =>
               <Link className="btn sm pri" href={`/play/${g.id}`}>
                 Continue in Play mode
               </Link>
+              {g.status === 'published' && (g.author as unknown as { username: string } | null) ? (
+                <Link className="btn sm" href={`/u/${encodeURIComponent(author)}#badges`}>
+                  Badge for your channel
+                </Link>
+              ) : null}
               <DeleteGuideButton id={g.id} title={g.title} gameId={g.game_id} published={g.status === 'published'} />
             </span>
           </div>
