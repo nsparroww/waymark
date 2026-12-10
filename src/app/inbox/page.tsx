@@ -6,6 +6,7 @@ import { followUpdates } from '@/lib/follows';
 import { fmtDate } from '@/lib/format';
 import FollowSeen from './FollowSeen';
 import InboxClient, { type Suggestion, type RecentComment, type Sent } from './InboxClient';
+import { guidePath } from '@/lib/guide-url';
 
 // with the suggested wording (migration 1500), or without it on an older database
 async function authorSuggestions(sb: Awaited<ReturnType<typeof currentUser>>['sb'], ids: string[]) {
@@ -48,7 +49,7 @@ export default async function InboxPage() {
           <ul className="inbox-list">
             {fol.updates.map((u) => (
               <li key={u.id} className="inbox-i">
-                <Link href={`/guides/${u.id}`}>
+                <Link href={guidePath(u)}>
                   <b>{u.title}</b>
                 </Link>
                 {u.notes.map((n) => (

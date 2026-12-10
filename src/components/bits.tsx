@@ -3,6 +3,7 @@ import { cover } from '@/lib/art';
 import { esc, fmtDate, TYPES } from '@/lib/format';
 import { mediaUrl } from '@/lib/media';
 import type { Game, GuideListItem, GuideType } from '@/lib/types';
+import { guidePath } from '@/lib/guide-url';
 
 export function TypeBadge({ type }: { type: GuideType }) {
   const t = TYPES[type];
@@ -38,7 +39,7 @@ export function GuideRow({ g, done, next }: { g: GuideListItem; done?: number; n
   const pct = g.check_count ? Math.round(((done || 0) / g.check_count) * 100) : 0;
   const author = g.author?.username || g.author_name || 'deleted user';
   return (
-    <Link className="grow" href={`/guides/${g.id}${next ? '#next' : ''}`}>
+    <Link className="grow" href={`${guidePath(g)}${next ? '#next' : ''}`}>
       {g.game ? <Cover game={g.game} className="thumb" /> : <span />}
       <div>
         <TypeBadge type={g.type} /> <span className="meta">{g.game?.name}</span>

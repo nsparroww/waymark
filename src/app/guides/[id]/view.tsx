@@ -6,7 +6,8 @@ import { missions } from '@/lib/missions';
 import { toGameMap } from '@/lib/gamemap';
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
+import { guideIdFrom, guideKey, guidePath } from '@/lib/guide-url';
 import { query, type Viewer } from '@/lib/viewer';
 import { loadCompendium } from '@/lib/compendium';
 import GuideReader from './GuideReader';
@@ -15,15 +16,14 @@ import DeleteGuideButton from '@/components/DeleteGuideButton';
 import { fmtDate, withinDays } from '@/lib/format';
 import type { GuideDoc, GuideType } from '@/lib/types';
 
-const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 
 export const guideMetadata = (v: Viewer) => async (props: PageProps<'/guides/[id]'>): Promise<Metadata> => {
-  const { id } = await props.params;
-  if (!isUuid(id)) return { title: 'Guide not found' };
   const sp = await query(v, props.searchParams);
   const num = (x: unknown) => (typeof x === 'string' && /^\d{1,3}$/.test(x) ? x : '');
   const prog = num(sp.p) ? `p=${num(sp.p)}${num(sp.t) ? `&t=${num(sp.t)}` : ''}` : '';
   const sb = await v.db();
+  const id = await guideIdFrom(sb, (await props.params).id);
+  if (!id) return { title: 'Guide not found' };
   const { data } = await sb.from('guides').select('*,game:games(name)').eq('id', id).maybeSingle();
   if (!data) return { title: 'Guide not found' };
   const game = (data.game as unknown as { name: string } | null)?.name || '';
@@ -34,7 +34,7 @@ export const guideMetadata = (v: Viewer) => async (props: PageProps<'/guides/[id
   return {
     title: `${title}: checklist & map`,
     description: (data.summary || `${TYPES[data.type as GuideType]?.label || 'Full'} guide for ${game ? bothNames(game) : 'this game'}, step by step (${facts}). Tick steps as you play and pick up where you left off.`).slice(0, 300),
-    alternates: { canonical: `/guides/${id}`, types: { 'application/rss+xml': [{ url: `/guides/${id}/feed.xml`, title: `${data.title} · updates` }], ...(data.status === 'published' ? { 'text/markdown': [{ url: `/guides/${id}/guide.md`, title: `${data.title} (plain text)` }] } : {}) } },
+    alternates: { canonical: guidePath(data), types: { 'application/rss+xml': [{ url: `/guides/${id}/feed.xml`, title: `${data.title} · updates` }], ...(data.status === 'published' ? { 'text/markdown': [{ url: `/guides/${id}/guide.md`, title: `${data.title} (plain text)` }] } : {}) } },
     // drafts and hidden guides stay out of search results
     ...(data.status !== 'published' ? { robots: { index: false, follow: false } } : {}),
     // a "share my progress" link (?p=40&t=12) previews as a progress card
@@ -45,15 +45,21 @@ export const guideMetadata = (v: Viewer) => async (props: PageProps<'/guides/[id
 
 export const guidePage = (v: Viewer) =>
   async function GuidePage(props: PageProps<'/guides/[id]'>) {
-  const { id } = await props.params;
-  if (!isUuid(id)) notFound();
+  const param = (await props.params).id;
   const { sb, user } = await v.who();
+  const id = await guideIdFrom(sb, param);
+  if (!id) notFound();
   const { data: g } = await sb
     .from('guides')
     .select('*,author:profiles(username),game:games(id,name)')
     .eq('id', id)
     .maybeSingle();
   if (!g) notFound();
+  // old /guides/<id> links and renamed guides land on the current readable address (a share link keeps its ?p= progress)
+  if (param !== guideKey(g)) {
+    const keep = new URLSearchParams(Object.entries(await query(v, props.searchParams)).flatMap(([k, x]) => (typeof x === 'string' ? [[k, x]] : [])));
+    permanentRedirect(guidePath(g) + (keep.size ? `?${keep}` : ''));
+  }
   const mine = !!user && g.author_id === user.id;
   const [comp, prog, vote, { data: gm }, { data: news }, fc] = await Promise.all([
     loadCompendium(sb, g.game_id, user?.id),
@@ -72,7 +78,7 @@ export const guidePage = (v: Viewer) =>
   const game = g.game as unknown as { id: string; name: string };
   const parts = missions(g.body);
   const links = parts.map((m) => (
-    <Link key={m.slug} href={`/guides/${g.id}/m/${m.slug}`}>
+    <Link key={m.slug} href={`${guidePath(g)}/m/${m.slug}`}>
       {m.title}
     </Link>
   ));
@@ -86,7 +92,7 @@ export const guidePage = (v: Viewer) =>
               '@type': 'Article',
               headline: g.title,
               ...(g.summary ? { description: g.summary } : {}),
-              url: abs(`/guides/${g.id}`),
+              url: abs(guidePath(g)),
               datePublished: g.created_at,
               dateModified: g.updated_at,
               image: abs(`/guides/${g.id}/opengraph-image`),
@@ -98,7 +104,7 @@ export const guidePage = (v: Viewer) =>
             },
             breadcrumbs([
               [game.name, `/games/${game.id}`],
-              [g.title, `/guides/${g.id}`],
+              [g.title, guidePath(g)],
             ]),
           ]}
         />

@@ -10,6 +10,7 @@ import type { Game } from '@/lib/types';
 import type { Metadata } from 'next';
 import JsonLd from '@/components/JsonLd';
 import { abs } from '@/lib/seo';
+import { guidePath } from '@/lib/guide-url';
 
 export const homeMetadata: Metadata = {
   // searches and filters (?q=, ?type=) are the same page to Google; the RSS link is kept because alternates replace the layout's
@@ -92,7 +93,7 @@ export const homePage = (v: Viewer) =>
 
       {feat ? (
         <section className="wrap">
-          <Link className="hero" href={`/guides/${feat.id}`}>
+          <Link className="hero" href={guidePath(feat)}>
             {featArt ? <img className="hero-bg" src={featArt} alt="" aria-hidden="true" fetchPriority="high" /> : null}
             <div className="hero-in">
               {featArt ? <img className="hero-box" src={featArt} alt={`${feat.game?.name} cover`} fetchPriority="high" /> : null}
@@ -149,7 +150,7 @@ export const homePage = (v: Viewer) =>
           </div>
           <div className="rowscroll rrow">
             {recent.map((g) => (
-              <Link key={g.id} href={`/guides/${g.id}`} className="rcard">
+              <Link key={g.id} href={guidePath(g)} className="rcard">
                 {g.game?.cover_url ? <img src={mediaUrl(g.game.cover_url)} alt="" loading="lazy" /> : <span className="rcard-noart" />}
                 <span className="rcard-body">
                   <TypeBadge type={g.type} />

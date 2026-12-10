@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { render } from './format';
 import { GUIDE_LIST } from './queries';
 import type { GuideDoc, GuideListItem } from './types';
+import { guidePath } from '@/lib/guide-url';
 
 export type Continue = { g: GuideListItem; done: number; total: number; next?: string; nextId?: string; last: string };
 
@@ -39,7 +40,7 @@ export async function latestForGame(sb: SupabaseClient, gameId: string, sections
   const sec = new Map(sections.map((s) => [s.id, s]));
   const out: Latest[] = [
     ...(ents || []).map((e) => ({ kind: 'entry' as const, at: e.created_at, title: e.name, href: `/games/${gameId}/compendium/${e.key}`, sub: `Added to ${sec.get(e.section_id)?.name || 'the compendium'}`, color: sec.get(e.section_id)?.color })),
-    ...(gs || []).map((g) => ({ kind: 'guide' as const, at: g.updated_at, title: g.title, href: `/guides/${g.id}`, sub: g.version > 1 ? `Guide updated · v${g.version}` : 'Guide published' })),
+    ...(gs || []).map((g) => ({ kind: 'guide' as const, at: g.updated_at, title: g.title, href: guidePath(g), sub: g.version > 1 ? `Guide updated · v${g.version}` : 'Guide published' })),
   ];
   return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
 }

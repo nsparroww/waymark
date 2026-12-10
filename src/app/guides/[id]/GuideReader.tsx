@@ -22,6 +22,7 @@ import FollowButton from '@/components/FollowButton';
 import type { GameMap, MapPin } from '@/components/MapView';
 import { isStepPin, STEP_COLOR } from '@/lib/steppins';
 import { partName, toolOn } from '@/lib/setup';
+import { guidePath } from '@/lib/guide-url';
 
 type Meta = { type: GuideType; version: number; updated_at: string; like_count: number; author: string; authorId?: string | null; isMine: boolean };
 
@@ -929,7 +930,7 @@ export default function GuideReader({
               <button type="button" className="btn sm" aria-pressed={liked} onClick={toggleLike}>
                 {likeLabel}
               </button>
-              {published ? <ShareButton className="btn sm" title={guide.title} path={`/guides/${guide.id}`} /> : null}
+              {published ? <ShareButton className="btn sm" title={guide.title} path={guidePath(guide)} /> : null}
               {published && doneCount > 0 ? (
                 <ShareButton className="btn sm" label="Share my progress" title={pct >= 100 ? `I finished ${guide.title} 100%` : `I’m ${pct}% through ${guide.title}`} path={`/guides/${guide.id}?p=${pct}${troCount ? `&t=${troCount}` : ''}`} />
               ) : null}

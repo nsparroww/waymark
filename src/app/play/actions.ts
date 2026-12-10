@@ -1,4 +1,5 @@
 'use server';
+import { guidePath } from '@/lib/guide-url';
 import { refreshCached } from '@/lib/viewer';
 import { cleanSetup, type GuideSetup } from '@/lib/setup';
 // Play mode: a private draft guide that grows a few lines at a time while the author plays.
@@ -96,7 +97,7 @@ async function saveBody(sb: SupabaseClient, g: Draft, body: string, images = g.i
   const { error } = await sb.from('guides').update({ body, images, ...(changed ? { pins } : {}), ...stats }).eq('id', g.id);
   refreshCached(g.id, g.game_id);
   g.pins = pins;
-  if (!error && g.status === 'published') pingSearch([`/guides/${g.id}`, `/games/${g.game_id}`]);
+  if (!error && g.status === 'published') pingSearch([guidePath(g), `/games/${g.game_id}`]);
   if (!error && g.session_log) {
     const added = Object.keys(images).filter((k) => !(k in (g.images || {}))).length;
     await logSession(sb, g, stats, added).catch(() => {});
@@ -407,7 +408,7 @@ export async function publishDraft(id: string): Promise<PlayResult> {
   revalidatePath('/cached');
   revalidatePath(`/games/${g.game_id}`);
   revalidatePath(`/games/${g.game_id}/compendium`);
-  pingSearch([`/guides/${id}`, `/games/${g.game_id}`]);
+  pingSearch([guidePath({ id, title: g.title }), `/games/${g.game_id}`]);
   return {};
 }
 

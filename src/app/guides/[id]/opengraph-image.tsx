@@ -2,14 +2,15 @@ import { anonDb, card, OG_SIZE, picture, plural } from '@/lib/og';
 import { partName, partPlural } from '@/lib/setup';
 import { TYPES } from '@/lib/format';
 import type { GuideType } from '@/lib/types';
+import { guideIdFrom } from '@/lib/guide-url';
 
 export const size = OG_SIZE;
 export const contentType = 'image/png';
 export const alt = 'HundroRun guide';
 
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const { data: g } = /^[0-9a-f-]{36}$/i.test(id)
+  const id = await guideIdFrom(anonDb(), (await params).id);
+  const { data: g } = id
     ? await anonDb().from('guides').select('*,author:profiles(username),game:games(name,cover_url)').eq('id', id).maybeSingle()
     : { data: null };
   if (!g) return card({ kicker: 'Guide', title: 'Walkthroughs written by players' });

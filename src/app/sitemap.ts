@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { anonDb, SITE } from '@/lib/site';
 import { missions } from '@/lib/missions';
+import { guidePath } from '@/lib/guide-url';
 
 export const revalidate = 3600;
 
@@ -18,7 +19,7 @@ async function full(): Promise<MetadataRoute.Sitemap> {
   const db = anonDb();
   const [{ data: games }, { data: guides }, { data: entries }, { data: maps }] = await Promise.all([
     db.from('games').select('id,created_at').limit(5000),
-    db.from('guides').select('id,body,updated_at,game_id,author:profiles(username)').eq('status', 'published').order('updated_at', { ascending: false }).limit(3000),
+    db.from('guides').select('id,title,body,updated_at,game_id,author:profiles(username)').eq('status', 'published').order('updated_at', { ascending: false }).limit(3000),
     db.from('compendium_entries').select('key,game_id,created_at').limit(20000),
     db.from('game_maps').select('game_id').limit(5000),
   ]);
@@ -49,8 +50,8 @@ async function full(): Promise<MetadataRoute.Sitemap> {
     if (withTrophies.has(g.id)) out.push(url(`/games/${g.id}/trophies`, undefined, 0.7));
   }
   for (const g of guides || []) {
-    out.push(url(`/guides/${g.id}`, g.updated_at, 0.9));
-    for (const m of missions(g.body)) out.push(url(`/guides/${g.id}/m/${m.slug}`, g.updated_at, 0.7));
+    out.push(url(guidePath(g), g.updated_at, 0.9));
+    for (const m of missions(g.body)) out.push(url(`${guidePath(g)}/m/${m.slug}`, g.updated_at, 0.7));
     const a = (g.author as unknown as { username: string } | null)?.username;
     if (a) authors.add(a);
   }

@@ -1,4 +1,5 @@
 'use server';
+import { guidePath } from '@/lib/guide-url';
 import { refreshCached } from '@/lib/viewer';
 import { pingSearch } from '@/lib/indexnow';
 import { revalidatePath } from 'next/cache';
@@ -51,6 +52,6 @@ export async function applySuggestion(id: string): Promise<{ error?: string }> {
   await sb.from('guide_suggestions').update({ status: 'done', resolved_at: new Date().toISOString() }).eq('id', s.id);
   revalidatePath(`/guides/${g.id}`);
   revalidatePath('/inbox');
-  pingSearch([`/guides/${g.id}`]);
+  pingSearch([guidePath(g)]);
   return {};
 }

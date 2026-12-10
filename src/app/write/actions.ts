@@ -1,4 +1,5 @@
 'use server';
+import { guidePath } from '@/lib/guide-url';
 import { refreshCached } from '@/lib/viewer';
 import { pingSearch } from '@/lib/indexnow';
 import { revalidatePath } from 'next/cache';
@@ -74,7 +75,7 @@ export async function saveGuide(input: SaveInput): Promise<{ id?: string; error?
     }
     if (error) return { error: error.message };
     revalidatePath(`/guides/${input.editId}`);
-    pingSearch([`/guides/${input.editId}`, `/games/${gameId}`]);
+    pingSearch([guidePath({ id: input.editId, title: String(row.title) }), `/games/${gameId}`]);
     return { id: input.editId };
   }
   let { data, error } = await sb.from('guides').insert(row).select('id').single();
@@ -85,6 +86,6 @@ export async function saveGuide(input: SaveInput): Promise<{ id?: string; error?
   if (error || !data) return { error: error?.message || 'Could not save the guide.' };
   revalidatePath('/');
   revalidatePath('/cached');
-  pingSearch([`/guides/${data.id}`, `/games/${gameId}`]);
+  pingSearch([guidePath({ id: data.id, title: String(row.title) }), `/games/${gameId}`]);
   return { id: data.id };
 }
