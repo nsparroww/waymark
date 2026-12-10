@@ -22,6 +22,10 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'HundroRun', statusBarStyle: 'default' },
   twitter: { card: 'summary_large_image' },
   title: { default: 'HundroRun: game walkthroughs, maps & 100% guides', template: '%s · HundroRun' },
+  // Search Console / Bing Webmaster ownership tags: paste the codes into Vercel's environment variables, no code change needed
+  ...(process.env.GOOGLE_SITE_VERIFICATION || process.env.BING_SITE_VERIFICATION
+    ? { verification: { ...(process.env.GOOGLE_SITE_VERIFICATION ? { google: process.env.GOOGLE_SITE_VERIFICATION } : {}), ...(process.env.BING_SITE_VERIFICATION ? { other: { 'msvalidate.01': process.env.BING_SITE_VERIFICATION } } : {}) } }
+    : {}),
   description: 'Walkthroughs written by players: 100% routes with maps and checklists, lore guides that separate canon from theory, and speedrun routes with a splits timer.',
 };
 export const viewport: Viewport = {

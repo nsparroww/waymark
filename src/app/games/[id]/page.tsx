@@ -22,7 +22,14 @@ export async function generateMetadata(props: PageProps<'/games/[id]'>): Promise
   const sb = await supabaseServer();
   const { data } = await sb.from('games').select('name').eq('id', id).maybeSingle();
   if (!data) return { title: 'Game not found' };
+  // a game with no published guide and no collectibles is an empty shell: keep it out of search until it has something
+  const [{ count: guides }, { count: entries }] = await Promise.all([
+    sb.from('guides').select('id', { count: 'exact', head: true }).eq('game_id', id).eq('status', 'published'),
+    sb.from('compendium_entries').select('key', { count: 'exact', head: true }).eq('game_id', id),
+  ]);
+  const empty = !guides && !entries;
   return {
+    ...(empty ? { robots: { index: false, follow: true } } : {}),
     title: `${shortGame(data.name)} walkthrough, guides & collectibles map`,
     description: `${bothNames(data.name)} guides written by players: 100% walkthroughs with checklists, every collectible location, and an interactive map. Track your progress as you play.`,
     alternates: { canonical: `/games/${id}` },

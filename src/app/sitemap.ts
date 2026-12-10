@@ -39,7 +39,10 @@ async function full(): Promise<MetadataRoute.Sitemap> {
   const withEntries = new Set((entries || []).map((e) => e.game_id));
   const authors = new Set<string>();
   const out: MetadataRoute.Sitemap = [url('/', undefined, 1), url('/games', undefined, 0.8), url('/requests', undefined, 0.4)];
+  // empty game pages are noindex, so only games with a published guide or collectibles go in
+  const withGuides = new Set((guides || []).map((g) => g.game_id as string));
   for (const g of games || []) {
+    if (!withGuides.has(g.id) && !withEntries.has(g.id)) continue;
     out.push(url(`/games/${g.id}`, undefined, 0.8));
     if (withEntries.has(g.id)) out.push(url(`/games/${g.id}/compendium`, undefined, 0.6), url(`/games/${g.id}/checklist`, undefined, 0.6));
     if (withMap.has(g.id)) out.push(url(`/games/${g.id}/map`, undefined, 0.6));
