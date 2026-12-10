@@ -3,10 +3,9 @@
 import { useEffect, useState } from 'react';
 
 type Mode = 'auto' | 'light' | 'dark';
-const KEY = 'wm:theme';
+import { THEME_KEY as KEY } from '@/lib/boot';
 
 /** Runs in <head> before the page paints, so a saved choice never flashes the other theme. */
-export const THEME_BOOT = `try{var t=localStorage.getItem('${KEY}');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}`;
 
 function apply(m: Mode) {
   const root = document.documentElement;

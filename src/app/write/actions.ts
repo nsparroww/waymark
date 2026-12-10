@@ -1,4 +1,5 @@
 'use server';
+import { refreshCached } from '@/lib/viewer';
 import { pingSearch } from '@/lib/indexnow';
 import { revalidatePath } from 'next/cache';
 import { currentUser } from '@/lib/supabase/server';
@@ -66,6 +67,7 @@ export async function saveGuide(input: SaveInput): Promise<{ id?: string; error?
 
   if (input.editId) {
     let { error } = await sb.from('guides').update(row).eq('id', input.editId).eq('author_id', user.id);
+    refreshCached(input.editId);
     if (noSetupCol(error)) {
       delete row.setup;
       ({ error } = await sb.from('guides').update(row).eq('id', input.editId).eq('author_id', user.id));
@@ -82,6 +84,7 @@ export async function saveGuide(input: SaveInput): Promise<{ id?: string; error?
   }
   if (error || !data) return { error: error?.message || 'Could not save the guide.' };
   revalidatePath('/');
+  revalidatePath('/cached');
   pingSearch([`/guides/${data.id}`, `/games/${gameId}`]);
   return { id: data.id };
 }

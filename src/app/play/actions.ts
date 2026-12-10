@@ -1,4 +1,5 @@
 'use server';
+import { refreshCached } from '@/lib/viewer';
 import { cleanSetup, type GuideSetup } from '@/lib/setup';
 // Play mode: a private draft guide that grows a few lines at a time while the author plays.
 import { pingSearch } from '@/lib/indexnow';
@@ -93,6 +94,7 @@ async function saveBody(sb: SupabaseClient, g: Draft, body: string, images = g.i
   const changed = JSON.stringify(pins) !== JSON.stringify(old);
   const stats = guideStats(doc);
   const { error } = await sb.from('guides').update({ body, images, ...(changed ? { pins } : {}), ...stats }).eq('id', g.id);
+  refreshCached(g.id, g.game_id);
   g.pins = pins;
   if (!error && g.status === 'published') pingSearch([`/guides/${g.id}`, `/games/${g.game_id}`]);
   if (!error && g.session_log) {
@@ -387,6 +389,7 @@ export async function renameDraft(id: string, title: string): Promise<PlayResult
   const t = String(title || '').trim().slice(0, 160);
   if (t.length < 3) return { error: 'Use at least 3 characters.' };
   const { error } = await sb.from('guides').update({ title: t }).eq('id', id).eq('author_id', user.id);
+  refreshCached(id);
   return error ? { error: error.message } : {};
 }
 
@@ -398,8 +401,10 @@ export async function publishDraft(id: string): Promise<PlayResult> {
   if (!g) return { error: 'Draft not found.' };
   if (g.status !== 'draft') return { error: 'This guide is already published.' };
   const { error } = await sb.from('guides').update({ status: 'published', version: 1 }).eq('id', id);
+  refreshCached(id);
   if (error) return { error: error.message };
   revalidatePath('/');
+  revalidatePath('/cached');
   revalidatePath(`/games/${g.game_id}`);
   revalidatePath(`/games/${g.game_id}/compendium`);
   pingSearch([`/guides/${id}`, `/games/${g.game_id}`]);
@@ -413,6 +418,7 @@ export async function deleteGuide(id: string): Promise<{ error?: string; gameId?
   const g = await myGuide(sb, user.id, id);
   if (!g) return { error: 'Guide not found.' };
   const { error, count } = await sb.from('guides').delete({ count: 'exact' }).eq('id', id);
+  refreshCached(id);
   if (error) return { error: error.message };
   if (!count) return { error: 'Only the author can delete this guide.' };
   // photos only this guide used (a compendium entry may share one picked from the inbox)
@@ -424,6 +430,7 @@ export async function deleteGuide(id: string): Promise<{ error?: string; gameId?
     if (gone.length) await sb.storage.from('guide-media').remove(gone);
   }
   revalidatePath('/');
+  revalidatePath('/cached');
   revalidatePath(`/games/${g.game_id}`);
   return { gameId: g.game_id };
 }
@@ -436,8 +443,10 @@ export async function unpublishGuide(id: string): Promise<PlayResult> {
   if (!g) return { error: 'Guide not found.' };
   if (g.status !== 'published') return {};
   const { error } = await sb.from('guides').update({ status: 'draft' }).eq('id', id);
+  refreshCached(id);
   if (error) return { error: error.message };
   revalidatePath('/');
+  revalidatePath('/cached');
   revalidatePath(`/games/${g.game_id}`);
   revalidatePath(`/guides/${id}`);
   return {};
@@ -512,6 +521,7 @@ export async function setGuideOptions(id: string, opts: GuideOptions): Promise<{
   if (typeof opts.session_log === 'boolean') patch.session_log = opts.session_log;
   if (!Object.keys(patch).length) return {};
   const { error } = await sb.from('guides').update(patch).eq('id', id);
+  refreshCached(id);
   if (error) return { error: /column/.test(error.message) ? 'This needs the latest database update (file 1400).' : error.message };
   revalidatePath(`/guides/${id}`);
   return {};
@@ -524,6 +534,7 @@ export async function saveSetup(id: string, raw: GuideSetup): Promise<{ error?: 
   const g = await myGuide(sb, user.id, id);
   if (!g) return { error: 'Guide not found.' };
   const { error } = await sb.from('guides').update({ setup: cleanSetup(raw) }).eq('id', id);
+  refreshCached(id);
   if (error) return { error: /setup/.test(error.message) ? 'This needs the latest database update (file 20261209000400_guide_setup.sql).' : error.message };
   revalidatePath(`/guides/${id}`);
   return {};

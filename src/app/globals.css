@@ -1197,3 +1197,4 @@ html[data-sd=down] .scrolljump{opacity:0;pointer-events:none}
 @media (max-width:430px){.nav a.who{padding:0 4px}.whoav{width:28px;height:28px}}
 .youare{margin:4px 0 0;font-size:15px}
 @media (max-width:360px){.top .wrap{padding-inline:10px;gap:2px}.logo{font-size:15.5px}.nav a.who{padding:0 2px}.whoav{width:26px;height:26px;font-size:13px}.nav .linkbtn{padding:0 5px}.nav a.navsearch{width:30px}.nav a.cta{padding:0 8px}}
+[data-auth="1"] .signin{visibility:hidden}

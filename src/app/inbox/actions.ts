@@ -1,4 +1,5 @@
 'use server';
+import { refreshCached } from '@/lib/viewer';
 import { pingSearch } from '@/lib/indexnow';
 import { revalidatePath } from 'next/cache';
 import { currentUser } from '@/lib/supabase/server';
@@ -39,6 +40,7 @@ export async function applySuggestion(id: string): Promise<{ error?: string }> {
   if (after.checks.length !== before.checks.length) return { error: 'Could not apply it safely. Edit it by hand in your guide.' };
 
   const { error } = await sb.from('guides').update({ body: next.body, ...guideStats(next) }).eq('id', g.id).eq('author_id', user.id);
+  refreshCached(g.id);
   if (error) return { error: error.message };
   // the reworded step (and any later step whose numbering suffix shifted) gets a new id: move ticks across
   for (let i = 0; i < before.checks.length; i++) {

@@ -4,15 +4,21 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
-import { supabaseServer } from '@/lib/supabase/server';
+import { anonDb } from '@/lib/site';
 import { loadCompendium } from '@/lib/compendium';
 import { missions } from '@/lib/missions';
 import { render } from '@/lib/format';
 
+// Published guides only, so the page is the same for everyone: cached, rebuilt every two minutes and after the author saves.
+export const revalidate = 120;
+export function generateStaticParams() {
+  return [];
+}
+
 // One mission of a published guide as its own page, so search engines can send players straight to it.
 const load = cache(async (id: string) => {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const sb = await supabaseServer();
+  const sb = anonDb();
   const { data: g } = await sb.from('guides').select('*,author:profiles(username),game:games(id,name)').eq('id', id).eq('status', 'published').maybeSingle();
   return g ? { sb, g, list: missions(g.body), game: g.game as unknown as { id: string; name: string }, author: (g.author as unknown as { username: string } | null)?.username || null } : null;
 });
