@@ -1222,3 +1222,8 @@ html[data-sd=down] .scrolljump{opacity:0;pointer-events:none}
 .milestone .x{position:absolute;top:8px;right:8px;width:36px;height:36px;border:0;background:none;color:var(--ink);font-size:24px;cursor:pointer}
 .milestone-b{display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:560px){.milestone{left:12px;right:12px;width:auto;bottom:calc(84px + env(safe-area-inset-bottom))}}
+/* "Import a guide" in the editor */
+.edimport{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0}
+.impbox{max-width:760px}.impbox textarea{width:100%;box-sizing:border-box;min-height:180px}
+.impfile{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.impfile input{font:inherit;max-width:100%}
+.imppre{max-height:240px;overflow:auto;margin:0;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel,rgba(127,127,127,.08));font:13px/1.45 var(--f-mono,monospace);white-space:pre-wrap}
