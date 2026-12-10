@@ -11,7 +11,7 @@ export const billingReady = () => !!(process.env.STRIPE_SECRET_KEY && process.en
 let client: Stripe | null = null;
 export function stripe(): Stripe {
   if (!process.env.STRIPE_SECRET_KEY) throw new Error('STRIPE_SECRET_KEY is not set');
-  client ??= new Stripe(process.env.STRIPE_SECRET_KEY);
+  client ??= new Stripe(process.env.STRIPE_SECRET_KEY.trim());
   return client;
 }
 
@@ -21,18 +21,29 @@ export function adminDb() {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } });
 }
 
-/** The membership price as shown to people, e.g. "$4.99 a month", or null when it cannot be read. */
-export async function priceLabel(): Promise<string | null> {
-  if (!billingReady()) return null;
+/** What /membership can say about billing: off (keys missing), error (Stripe refused) or the price label.
+ * `why` names the problem without secrets (key mode, price id kind, Stripe error code), for setup checks. */
+export async function billingStatus(): Promise<{ state: 'off' | 'error' | 'ok'; price: string | null; why: string }> {
+  const key = process.env.STRIPE_SECRET_KEY || '';
+  const priceId = process.env.STRIPE_PRICE_ID || '';
+  const shape = `key=${key ? key.slice(0, key.indexOf('_', 3) + 1 || 3) : 'missing'} price=${priceId ? priceId.slice(0, priceId.indexOf('_') + 1 || 4) : 'missing'}`;
+  if (!billingReady()) return { state: 'off', price: null, why: shape };
   try {
-    const p = await stripe().prices.retrieve(process.env.STRIPE_PRICE_ID!);
-    if (p.unit_amount == null) return null;
+    const p = await stripe().prices.retrieve(priceId.trim());
+    if (p.unit_amount == null) return { state: 'error', price: null, why: `${shape} no-fixed-amount` };
     const amount = new Intl.NumberFormat('en', { style: 'currency', currency: p.currency.toUpperCase() }).format(p.unit_amount / 100);
     const every = p.recurring ? (p.recurring.interval_count > 1 ? ` every ${p.recurring.interval_count} ${p.recurring.interval}s` : ` a ${p.recurring.interval}`) : '';
-    return amount + every;
-  } catch {
-    return null;
+    return { state: 'ok', price: amount + every, why: `${shape} ok${p.active ? '' : ' inactive'}${p.recurring ? '' : ' one-time'}` };
+  } catch (e) {
+    const code = e instanceof Stripe.errors.StripeError ? e.code || e.type : 'unknown';
+    console.error('stripe price lookup failed', code, e instanceof Error ? e.message : e);
+    return { state: 'error', price: null, why: `${shape} ${code}` };
   }
+}
+
+/** The membership price as shown to people, e.g. "$4.99 a month", or null when it cannot be read. */
+export async function priceLabel(): Promise<string | null> {
+  return (await billingStatus()).price;
 }
 
 const idOf = (x: string | { id: string } | null | undefined) => (typeof x === 'string' ? x : x?.id) || null;

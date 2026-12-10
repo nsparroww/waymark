@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { currentUser } from '@/lib/supabase/server';
 import { canReview } from '@/lib/review';
-import { billingReady, priceLabel } from '@/lib/billing';
+import { billingStatus } from '@/lib/billing';
 import MemberButton from './MemberButton';
 
 export const metadata: Metadata = { title: 'Membership' };
@@ -10,15 +10,16 @@ export const metadata: Metadata = { title: 'Membership' };
 export default async function Membership(props: PageProps<'/membership'>) {
   const sp = await props.searchParams;
   const { sb, user } = await currentUser();
-  const [paid, price, bill] = await Promise.all([
+  const [paid, billing, bill] = await Promise.all([
     user ? canReview(sb, user.id) : false,
-    priceLabel(),
+    billingStatus(),
     user ? sb.from('billing').select('stripe_customer_id, status').eq('user_id', user.id).maybeSingle().then((r) => r.data) : null,
   ]);
-  const open = billingReady();
+  const open = billing.state === 'ok';
+  const price = billing.price;
 
   return (
-    <div className="wrap member" style={{ paddingBlock: 28, maxWidth: 720 }}>
+    <div className="wrap member" style={{ paddingBlock: 28, maxWidth: 720 }} data-billing={`${billing.state} ${billing.why}`}>
       <h1 style={{ margin: '0 0 6px' }}>HundroRun membership</h1>
       <p className="mute" style={{ margin: '0 0 18px' }}>
         Support the site and get an AI editor for your guides.

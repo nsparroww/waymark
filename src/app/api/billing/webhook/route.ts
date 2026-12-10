@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { handleStripeEvent, stripe } from '@/lib/billing';
 
 export async function POST(request: Request) {
-  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
   const sig = request.headers.get('stripe-signature');
   if (!secret || !sig) return NextResponse.json({ error: 'not configured' }, { status: 400 });
   const raw = await request.text();
