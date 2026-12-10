@@ -1227,3 +1227,5 @@ html[data-sd=down] .scrolljump{opacity:0;pointer-events:none}
 .impbox{max-width:760px}.impbox textarea{width:100%;box-sizing:border-box;min-height:180px}
 .impfile{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.impfile input{font:inherit;max-width:100%}
 .imppre{max-height:240px;overflow:auto;margin:0;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel,rgba(127,127,127,.08));font:13px/1.45 var(--f-mono,monospace);white-space:pre-wrap}
+/* inbox: weekly email setting */
+.digest{margin:0 0 18px;padding:12px 14px;border:1px solid var(--line);border-radius:12px}.digest label{display:block;cursor:pointer}.digest input{width:18px;height:18px;vertical-align:-3px;accent-color:var(--blaze)}.digest p{margin:6px 0 0}

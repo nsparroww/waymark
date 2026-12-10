@@ -5,6 +5,7 @@ import { currentUser } from '@/lib/supabase/server';
 import { followUpdates } from '@/lib/follows';
 import { fmtDate } from '@/lib/format';
 import FollowSeen from './FollowSeen';
+import DigestToggle from './DigestToggle';
 import InboxClient, { type Suggestion, type RecentComment, type Sent } from './InboxClient';
 import { guidePath } from '@/lib/guide-url';
 
@@ -35,11 +36,14 @@ export default async function InboxPage() {
     followUpdates(sb, user.id),
   ]);
   const missing = [sug, cmt, sent].some((r) => r.error && /relation|schema cache|does not exist/i.test(r.error.message));
+  // weekly email setting (false before the weekly email migration)
+  const { data: dg } = await sb.from('profiles').select('digest_email').eq('id', user.id).maybeSingle();
   const name = (a: unknown) => (a as { username: string } | null)?.username || 'deleted user';
 
   return (
     <div className="wrap inbox">
       <h1>Inbox</h1>
+      {fol.following ? <DigestToggle userId={user.id} initial={!!dg?.digest_email} following={fol.following} /> : null}
       {fol.updates.length ? (
         <section className="inbox-sec">
           <div className="sechead">
