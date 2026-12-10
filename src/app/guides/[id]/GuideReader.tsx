@@ -1,5 +1,6 @@
 'use client';
 import ShareButton from '@/components/ShareButton';
+import ProgressMilestone from '@/components/ProgressMilestone';
 import EmbedButton from '@/components/EmbedButton';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -803,6 +804,8 @@ export default function GuideReader({
 
   return (
     <>
+      {/* share cards are for checklist progress: 100% and other guides, not speedruns (those have splits) */}
+      {published && !isRun ? <ProgressMilestone guideId={guide.id} path={guidePath(guide)} title={guide.title} pct={pct} trophies={troCount} /> : null}
       <section className={`ghead${side ? ' withside' : ''}`}>
         <div className="wrap">
           <div className="crumb">
@@ -932,7 +935,7 @@ export default function GuideReader({
               </button>
               {published ? <ShareButton className="btn sm" title={guide.title} path={guidePath(guide)} /> : null}
               {published && doneCount > 0 ? (
-                <ShareButton className="btn sm" label="Share my progress" title={pct >= 100 ? `I finished ${guide.title} 100%` : `I’m ${pct}% through ${guide.title}`} path={`/guides/${guide.id}?p=${pct}${troCount ? `&t=${troCount}` : ''}`} />
+                <ShareButton className="btn sm" label="Share my progress" title={pct >= 100 ? `I finished ${guide.title} 100%` : `I’m ${pct}% through ${guide.title}`} path={`${guidePath(guide)}?p=${pct}${troCount ? `&t=${troCount}` : ''}`} />
               ) : null}
               {published ? <EmbedButton className="btn sm" path={`/embed/guide/${guide.id}`} height={240} what={guide.title} /> : null}
               <button type="button" className="btn sm hide-s" onClick={() => print()}>

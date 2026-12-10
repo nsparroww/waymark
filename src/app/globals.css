@@ -1215,3 +1215,10 @@ html[data-sd=down] .scrolljump{opacity:0;pointer-events:none}
 .badgekit select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);max-width:100%;margin:6px 0}
 .badgeprev{display:block;margin:10px 0 4px;max-width:320px}.badgeprev img{display:block;width:100%;height:auto;border-radius:12px}
 .badgerow{display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:end;margin-top:12px}.badgerow b{grid-column:1/-1}.badgerow textarea{width:100%;box-sizing:border-box;margin:0}
+/* progress milestones: the "share your progress" card at 25/50/75/100% */
+.milestone{position:fixed;z-index:60;right:16px;bottom:16px;width:340px;display:flex;flex-direction:column;gap:6px;padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--bg);box-shadow:0 12px 36px rgba(0,0,0,.25)}
+.milestone b{font-size:18px;padding-right:28px}
+.milestone img{width:100%;height:auto;border-radius:10px;margin-top:4px}
+.milestone .x{position:absolute;top:8px;right:8px;width:36px;height:36px;border:0;background:none;color:var(--ink);font-size:24px;cursor:pointer}
+.milestone-b{display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:560px){.milestone{left:12px;right:12px;width:auto;bottom:calc(84px + env(safe-area-inset-bottom))}}
