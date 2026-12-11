@@ -1329,3 +1329,16 @@ html[data-sd=down] .scrolljump{opacity:0;pointer-events:none}
   .bk-tools button{width:40px;height:34px}
   .bk .bk-h1 input[type=text]{font-size:22px}
 }
+/* home: writing first, writers to follow */
+.intro-cta{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.wrow{gap:12px}
+.wcard{flex:none;width:190px;display:grid;justify-items:start;gap:3px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);text-decoration:none}
+.wcard:hover{border-color:var(--mute)}
+.wcard b{font-size:17px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wcard-av{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--bg);font:800 20px var(--f-head,var(--f-body)),sans-serif;margin-bottom:6px}
+.writebox{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px 24px;padding:22px 24px;border-radius:16px;background:linear-gradient(120deg,color-mix(in srgb,var(--blaze) 12%,var(--bg)),var(--panel));border:1px solid color-mix(in srgb,var(--blaze) 30%,var(--line))}
+.writebox>div{flex:1 1 420px;min-width:0}
+.writebox h2{margin:0 0 6px;font-size:24px}
+.writebox p{margin:0}
+.writebox-want{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:12px}
+@media(max-width:640px){.writebox{padding:18px}.writebox .btn{width:100%}.intro-cta .btn{flex:1 1 auto}}
