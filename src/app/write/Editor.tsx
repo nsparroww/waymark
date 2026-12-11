@@ -19,7 +19,7 @@ import { mediaUrl } from '@/lib/media';
 import GuideReview from '@/app/play/[id]/GuideReview';
 import type { EntryInfo, GuideDoc, GuideType, MapSpec, Pin } from '@/lib/types';
 
-export type Draft = { game: string; newGame: string; type: string; title: string; summary: string; body: string; pins: Pin[]; images: Record<string, string>; map: MapSpec | null; setup?: Setup };
+export type Draft = { game: string; newGame: string; newGameCover?: string; newGameYear?: number; type: string; title: string; summary: string; body: string; pins: Pin[]; images: Record<string, string>; map: MapSpec | null; setup?: Setup };
 
 const TPL: Record<GuideType, string> = {
   complete: `# Before you start
@@ -463,7 +463,7 @@ export default function Editor({
             <label htmlFor="e-game">Game</label>
             <button type="button" id="e-game" className={d.game ? 'gamefield' : 'gamefield empty'} onClick={() => setGamePick(true)}>
               {/* eslint-disable-next-line @next/next/no-img-element -- small cover thumbnail */}
-              {chosen?.cover_url ? <img src={mediaUrl(chosen.cover_url)} alt="" /> : null}
+              {chosen?.cover_url ? <img src={mediaUrl(chosen.cover_url)} alt="" /> : d.game === '__new' && d.newGameCover ? <img src={d.newGameCover} alt="" referrerPolicy="no-referrer" /> : null}
               <span>{chosen ? chosen.name : d.game === '__new' ? 'New game' : 'Choose a game…'}</span>
               <small>Change</small>
             </button>
@@ -475,8 +475,8 @@ export default function Editor({
                   set({ game: id });
                   setGamePick(false);
                 }}
-                onNew={(name) => {
-                  set({ game: '__new', newGame: name });
+                onNew={(name, from) => {
+                  set({ game: '__new', newGame: name, newGameCover: from?.cover, newGameYear: from?.year });
                   setGamePick(false);
                 }}
                 onClose={d.game ? () => setGamePick(false) : mode === 'new' ? () => router.back() : undefined}

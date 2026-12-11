@@ -13,6 +13,9 @@ export type SaveInput = {
   editId?: string;
   game: string; // a game id, or '__new'
   newGame?: string;
+  /** box art and year, when the game was found on Wikipedia */
+  newGameCover?: string;
+  newGameYear?: number;
   type: string;
   title: string;
   summary: string;
@@ -49,7 +52,9 @@ export async function saveGuide(input: SaveInput): Promise<{ id?: string; error?
     gameId = slug(name).slice(0, 80);
     const { data: exists } = await sb.from('games').select('id').eq('id', gameId).maybeSingle();
     if (!exists) {
-      const { error } = await sb.from('games').insert({ id: gameId, name });
+      const cover = typeof input.newGameCover === 'string' && /^https:\/\/upload\.wikimedia\.org\/[\w%./()-]+$/.test(input.newGameCover) && input.newGameCover.length < 400 ? input.newGameCover : null;
+      const year = Number(input.newGameYear);
+      const { error } = await sb.from('games').insert({ id: gameId, name, cover_url: cover, release_year: year >= 1950 && year <= 2100 ? Math.round(year) : null });
       if (error) return { error: 'Could not add the game: ' + error.message };
     }
   }
