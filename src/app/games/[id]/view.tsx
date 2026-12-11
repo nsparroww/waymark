@@ -15,6 +15,7 @@ import { continueReading, latestForGame } from '@/lib/hub';
 import { mediaUrl } from '@/lib/media';
 import { render } from '@/lib/format';
 import type { GuideDoc } from '@/lib/types';
+import GuideWant from '@/components/GuideWant';
 import { LocalContinueButton, LocalProgressCard, type LocalGuide } from './LocalProgress';
 
 export const gameMetadata = (v: Viewer) => async (props: PageProps<'/games/[id]'>): Promise<Metadata> => {
@@ -286,7 +287,10 @@ export const gamePage = (v: Viewer) =>
           {shown.length ? (
             shown.map((x) => <GuideRow key={x.id} g={x} done={prog.get(x.id)?.done} />)
           ) : (
-            <div className="empty">No guides for {g.name} yet. Be the first: 100%, lore, speedrun or anything in between.</div>
+            <div className="empty">
+              No guides for {g.name} yet. Be the first: 100%, lore, speedrun or anything in between.
+              {all.length ? null : <GuideWant gameId={g.id} gameName={g.name} />}
+            </div>
           )}
         </div>
       </section>

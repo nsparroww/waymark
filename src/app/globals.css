@@ -1229,3 +1229,10 @@ html[data-sd=down] .scrolljump{opacity:0;pointer-events:none}
 .imppre{max-height:240px;overflow:auto;margin:0;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel,rgba(127,127,127,.08));font:13px/1.45 var(--f-mono,monospace);white-space:pre-wrap}
 /* inbox: weekly email setting */
 .digest{margin:0 0 18px;padding:12px 14px;border:1px solid var(--line);border-radius:12px}.digest label{display:block;cursor:pointer}.digest input{width:18px;height:18px;vertical-align:-3px;accent-color:var(--blaze)}.digest p{margin:6px 0 0}
+/* "I want a guide for this" and the most-wanted list */
+.gwant{display:grid;justify-items:center;gap:8px;margin-top:14px;color:var(--ink)}
+.gwant p{margin:0;max-width:52ch}
+.wanted{list-style:none;margin:0 0 28px;padding:0;display:grid;gap:8px}
+.wanted li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.wanted .wn{flex:1 1 200px;min-width:0;font-weight:700;overflow-wrap:anywhere}
+.wanted .wc{color:var(--mute);font-size:14px}

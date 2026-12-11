@@ -39,7 +39,7 @@ export default function RequestsClient({ initial, signedIn }: { initial: Req[]; 
     const { data: game } = await sb.from('games').select('id,name').ilike('name', n).maybeSingle();
     if (game) {
       setBusy('');
-      return setMsg({ text: `${game.name} already has a page.`, href: `/games/${game.id}` });
+      return setMsg({ text: `${game.name} already has a page. To ask for a guide, tap “I want a guide for this” there.`, href: `/games/${game.id}` });
     }
     const { data, error } = await sb.from('game_requests').insert({ name: n.slice(0, 80) }).select('id,name,created_at').single();
     if (error) {
