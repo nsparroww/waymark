@@ -22,7 +22,7 @@ const PARTS: Record<string, string[]> = {
   lore: ['Topic', 'Character', 'Place', 'Era', 'Section'],
 };
 
-/** The smallest guide that shows a new writer how theirs will look. Hints are written to be replaced. */
+/** The smallest guide to start from: one part and an empty first step, so nothing needs deleting. */
 export function starter(type: GuideType, part: string): string {
   const p = part.trim() || 'Section';
   if (type === 'speedrun')
@@ -32,30 +32,21 @@ Platform:
 PB:
 :::
 # ${p} 1
-- [ ] The first thing the runner does
-# ${p} 2
-- [ ] Next step of the route
+- [ ] 
 `;
   if (type === 'lore')
     return `# ${p} 1
-What this part covers.
-:::canon Where the game says it
-What the game states.
-:::
 `;
   if (type === 'boss')
     return `# ${p} 1
-Recommended level and gear.
-- [ ] Beat it
+- [ ] 
 `;
   if (type === 'story')
     return `# ${p} 1
-What to do first.
-- [ ] First step
+- [ ] 
 `;
   return `# ${p} 1
-What happens here and where to go.
-- [ ] First thing to do or collect
+- [ ] 
 `;
 }
 

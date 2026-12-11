@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { COMP_COLORS, pinCat, pinCats, render, TYPES } from '@/lib/format';
 import GuideSetup from '@/components/GuideSetup';
 import StartGuide, { starter } from '@/components/StartGuide';
+import BlockEditor from '@/components/BlockEditor';
 import type { GuideSetup as Setup } from '@/lib/setup';
 import { mountMap } from '@/lib/map-dom';
 import { mountSplits } from '@/lib/splits-dom';
@@ -136,6 +137,22 @@ export default function Editor({
   const [setupOpen, setSetupOpen] = useState(false);
   const [more, setMore] = useState(false);
   const [markPick, setMarkPick] = useState(false);
+  // Blocks (no codes to learn) or the plain text underneath; the writer's choice is remembered
+  const [view, setView] = useState<'blocks' | 'text'>('blocks');
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only preference
+      if (localStorage.getItem('wm:edview') === 'text') setView('text');
+    } catch {}
+  }, []);
+  const pickView = (v: 'blocks' | 'text') => {
+    setView(v);
+    try {
+      localStorage.setItem('wm:edview', v);
+    } catch {}
+  };
+  const blkImg = useRef<HTMLInputElement>(null);
+  const blkResolve = useRef<((k: string | null) => void) | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
   const caret = useRef<[number, number] | null>(null);
   const prevRef = useRef<HTMLDivElement>(null);
@@ -265,6 +282,30 @@ export default function Editor({
       } catch (e) {
         toast((e as Error).message);
       }
+    }
+  }
+
+  /** for the block view: pick one picture, upload it, return its key */
+  function pickBlockImage(): Promise<string | null> {
+    return new Promise((res) => {
+      blkResolve.current = res;
+      blkImg.current?.click();
+    });
+  }
+  async function uploadBlockImage(f: File | undefined) {
+    const res = blkResolve.current;
+    blkResolve.current = null;
+    if (!f || !f.type.startsWith('image/')) return res?.(null);
+    try {
+      toast('Uploading picture…');
+      const { path } = await upload(f, 1600);
+      const key = 'i' + uniqueId();
+      setD((x) => ({ ...x, images: { ...x.images, [key]: path } }));
+      toast('Picture added');
+      res?.(key);
+    } catch (e) {
+      toast((e as Error).message);
+      res?.(null);
     }
   }
 
@@ -485,6 +526,31 @@ export default function Editor({
             ))}
           </div>
           <div className="pane p-write">
+            <div className="edview" role="group" aria-label="How to write">
+              <button type="button" aria-pressed={view === 'blocks'} onClick={() => pickView('blocks')}>
+                Simple
+              </button>
+              <button type="button" aria-pressed={view === 'text'} onClick={() => pickView('text')} title="The plain text underneath, with formatting codes">
+                Text
+              </button>
+            </div>
+            {view === 'blocks' ? (
+              <>
+                <BlockEditor body={d.body} onChange={(body) => set({ body })} type={d.type} part={d.setup?.part || ''} images={d.images} pickImage={pickBlockImage} />
+                <div className="edimport">
+                  <ImportGuide hasText={!!d.body.trim() && !Object.values(TPL).includes(d.body)} onImport={(r) => set({ body: r.body, ...(r.title && !d.title.trim() ? { title: r.title } : {}) })} />
+                  <span className="mute small">Already wrote this guide somewhere else? Bring it in.</span>
+                </div>
+                <p className="mute small" style={{ margin: '6px 0 0' }}>
+                  Map pins and compendium links are in the Text view for now.
+                </p>
+              </>
+            ) : null}
+            <input type="file" ref={blkImg} accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => {
+              uploadBlockImage(e.target.files?.[0]);
+              e.target.value = '';
+            }} />
+            <div className="ed-text" hidden={view !== 'text'}>
             <div className="tbar">
               {[...CORE, ...typeTools].map((l) => (
                 <button key={l} type="button" onClick={() => tool(l)} className={typeTools.includes(l) ? 'tt-type' : ''}>
@@ -661,6 +727,7 @@ export default function Editor({
                 </table>
               </div>
             </details>
+            </div>
           </div>
 
           <div className="pane p-map medit">
