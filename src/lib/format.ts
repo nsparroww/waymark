@@ -340,6 +340,8 @@ function block(lines: string[], ctx: Ctx, top: boolean) {
         : `<div class="empty">Image "${esc(m[2])}" is missing</div>`;
       continue;
     }
+    // an empty step (a new one the writer hasn't filled in yet) shows nothing
+    if (/^[-*] \[( |x)\]\s*$/i.test(t)) continue;
     if ((m = t.match(/^[-*] \[( |x)\]\s+(.+)$/i))) {
       fP();
       // "- [ ] ? text" is a step the author has not confirmed yet

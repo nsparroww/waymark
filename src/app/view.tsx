@@ -4,7 +4,7 @@ import { continueReading } from '@/lib/hub';
 import Link from 'next/link';
 import { query, type Viewer } from '@/lib/viewer';
 import { listGuides, matchGameIds, myProgress } from '@/lib/queries';
-import { bySeries, GameCard, GuideRow, SortSeg, TypeBadge, TypeChips } from '@/components/bits';
+import { GameCard, GuideRow, SortSeg, TypeBadge, TypeChips } from '@/components/bits';
 import { mediaUrl } from '@/lib/media';
 import type { Game } from '@/lib/types';
 import type { Metadata } from 'next';
@@ -34,15 +34,28 @@ export const homePage = (v: Viewer) =>
     sb.from('guides').select('game_id').eq('status', 'published').limit(5000),
     q || type ? Promise.resolve([]) : listGuides(sb, { sort: 'new', limit: 10 }),
   ]);
+  // writers worth following and games players are waiting for (home page only)
+  const [{ data: byWriter }, { data: wanted }] = q || type
+    ? [{ data: [] }, { data: [] }]
+    : await Promise.all([
+        sb.from('guides').select('author_id,like_count,updated_at,author:profiles(username)').eq('status', 'published').not('author_id', 'is', null).limit(5000),
+        sb.rpc('wanted_guides'),
+      ]);
+  const writerMap = new Map<string, { name: string; guides: number; helpful: number; last: string }>();
+  for (const r of (byWriter || []) as unknown as { author_id: string; like_count: number; updated_at: string; author: { username: string } | null }[]) {
+    if (!r.author?.username) continue;
+    const w = writerMap.get(r.author_id) || { name: r.author.username, guides: 0, helpful: 0, last: '' };
+    w.guides++;
+    w.helpful += r.like_count || 0;
+    if (r.updated_at > w.last) w.last = r.updated_at;
+    writerMap.set(r.author_id, w);
+  }
+  const writers = [...writerMap.values()].sort((a, b) => b.helpful - a.helpful || b.guides - a.guides || b.last.localeCompare(a.last)).slice(0, 8);
+  const want = ((wanted || []) as { game_id: string; name: string; wants: number; guides: number }[]).filter((w) => w.wants > 0 && !w.guides).slice(0, 6);
   const perGame = new Map<string, number>();
   for (const r of counts || []) perGame.set(r.game_id, (perGame.get(r.game_id) || 0) + 1);
   const allGames = (gameRows || []) as Game[];
   const games = [...allGames].sort((a, b) => (perGame.get(b.id) || 0) - (perGame.get(a.id) || 0) || a.name.localeCompare(b.name)).slice(0, 24);
-  // series rows: those with guides first, and in each row the games with guides first
-  const guidesIn = (list: Game[]) => list.reduce((n, g) => n + (perGame.get(g.id) || 0), 0);
-  const shelves = bySeries(allGames, true)
-    .map((sh) => ({ ...sh, games: [...sh.games].sort((a, b) => (perGame.get(b.id) ? 1 : 0) - (perGame.get(a.id) ? 1 : 0)) }))
-    .sort((a, b) => guidesIn(b.games) - guidesIn(a.games));
   const withGuides = allGames.filter((g) => perGame.get(g.id)).sort((a, b) => (perGame.get(b.id) || 0) - (perGame.get(a.id) || 0));
   const totalGuides = counts?.length || 0;
 
@@ -67,7 +80,15 @@ export const homePage = (v: Viewer) =>
         <div>
           <img className="intro-mascot" src="/brand/mascot.png" width={150} height={150} alt="" />
           <h1>Walkthroughs written by players</h1>
-          <p>100% routes with maps and checklists, lore guides that separate canon from theory, and speedrun routes with a splits timer built in. Anyone can write one.</p>
+          <p>Love a game? Write its guide your way: 100% checklists, speedrun routes, boss guides or lore. Readers tick it off as they play and follow you for updates.</p>
+          <div className="intro-cta">
+            <Link className="btn pri" href="/write">
+              Write a guide for your game
+            </Link>
+            <Link className="btn" href="/games">
+              Browse games
+            </Link>
+          </div>
         </div>
         <form className="search" action="/" method="get" role="search">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
@@ -87,6 +108,82 @@ export const homePage = (v: Viewer) =>
             {cont.map((c) => (
               <GuideRow key={c.g.id} g={c.g} done={c.done} next={c.next} />
             ))}
+          </div>
+        </section>
+      ) : null}
+
+      {recent.length ? (
+        <section className="wrap sec">
+          <div className="sechead">
+            <h2>New and updated guides</h2>
+            <Link href="/?sort=new#guides">See all</Link>
+          </div>
+          <div className="rowscroll rrow">
+            {recent.map((g) => (
+              <Link key={g.id} href={guidePath(g)} className="rcard">
+                {g.game?.cover_url ? <img src={mediaUrl(g.game.cover_url)} alt="" loading="lazy" /> : <span className="rcard-noart" />}
+                <span className="rcard-body">
+                  <TypeBadge type={g.type} />
+                  <b>{g.title}</b>
+                  <span className="mute">
+                    {g.game?.name} · by {g.author?.username || g.author_name || 'a player'}
+                  </span>
+                  <span className="rcard-when">
+                    Updated {ago(g.updated_at)} · v{g.version}
+                  </span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {writers.length ? (
+        <section className="wrap sec">
+          <div className="sechead">
+            <h2>Writers to follow</h2>
+            <span className="mute small">Follow a writer to hear when their guides change</span>
+          </div>
+          <div className="rowscroll wrow">
+            {writers.map((w) => (
+              <Link key={w.name} href={`/u/${encodeURIComponent(w.name)}`} className="wcard">
+                <span className="wcard-av" aria-hidden="true">
+                  {w.name.slice(0, 1).toUpperCase()}
+                </span>
+                <b>{w.name}</b>
+                <span className="mute small">
+                  {w.guides} guide{w.guides === 1 ? '' : 's'}
+                  {w.helpful ? ` · ${w.helpful} found helpful` : ''}
+                </span>
+                <span className="mute small">Active {ago(w.last)}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {!q && !type ? (
+        <section className="wrap sec">
+          <div className="writebox">
+            <div>
+              <h2>Your game isn’t here? Write the first guide.</h2>
+              <p className="mute">
+                Any game works, from a 1986 classic to last week’s indie. Pick it, choose what kind of guide it is, and start with one step.
+              </p>
+              {want.length ? (
+                <div className="writebox-want">
+                  <span className="small">Players are waiting for:</span>
+                  {want.map((w) => (
+                    <Link key={w.game_id} className="chip sm" href={`/write?game=${encodeURIComponent(w.game_id)}`}>
+                      {w.name} <span className="mute">· {w.wants}</span>
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            <Link className="btn pri" href="/write">
+              Start writing
+            </Link>
           </div>
         </section>
       ) : null}
@@ -142,30 +239,6 @@ export const homePage = (v: Viewer) =>
         </section>
       ) : null}
 
-      {recent.length ? (
-        <section className="wrap sec">
-          <div className="sechead">
-            <h2>Recently updated</h2>
-            <Link href="/?sort=new#guides">See all</Link>
-          </div>
-          <div className="rowscroll rrow">
-            {recent.map((g) => (
-              <Link key={g.id} href={guidePath(g)} className="rcard">
-                {g.game?.cover_url ? <img src={mediaUrl(g.game.cover_url)} alt="" loading="lazy" /> : <span className="rcard-noart" />}
-                <span className="rcard-body">
-                  <TypeBadge type={g.type} />
-                  <b>{g.title}</b>
-                  <span className="mute">{g.game?.name}</span>
-                  <span className="rcard-when">
-                    Updated {ago(g.updated_at)} · v{g.version}
-                  </span>
-                </span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      ) : null}
-
       {q ? (
         <section className="wrap sec">
           <div className="sechead">
@@ -182,23 +255,7 @@ export const homePage = (v: Viewer) =>
             <div className="empty">No games match. Try another name.</div>
           )}
         </section>
-      ) : (
-        shelves.map((sh) => (
-          <section key={sh.series} className="wrap sec series">
-            <div className="sechead">
-              <h2>{sh.series}</h2>
-              <Link href={sh.key ? `/games?series=${encodeURIComponent(sh.key)}` : '/games'}>
-                All {sh.games.length} games
-              </Link>
-            </div>
-            <div className="rowscroll">
-              {sh.games.map((g) => (
-                <GameCard key={g.id} game={g} count={perGame.get(g.id) || 0} short />
-              ))}
-            </div>
-          </section>
-        ))
-      )}
+      ) : null}
 
       <section className="wrap sec" id="guides">
         <div className="sechead">

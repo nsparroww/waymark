@@ -321,3 +321,117 @@ export function GuideFix({ guideId, userId, login, forkHref, onClose }: { guideI
     </div>
   );
 }
+
+/** Questions about one part of a guide: readers ask, the writer answers (marked “Writer”). */
+export function QuestionsPanel({
+  guideId,
+  partId,
+  partName,
+  userId,
+  authorId,
+  isAuthor,
+  login,
+  onClose,
+  onCount,
+}: {
+  guideId: string;
+  partId: string;
+  partName: string;
+  userId?: string;
+  authorId?: string | null;
+  isAuthor: boolean;
+  login: string;
+  onClose: () => void;
+  onCount: (n: number) => void;
+}) {
+  useKeyboard();
+  const [list, setList] = useState<Comment[] | null>(null);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let live = true;
+    loadComments(guideId, partId).then((c) => live && setList(c));
+    return () => {
+      live = false;
+    };
+  }, [guideId, partId]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    addEventListener('keydown', k);
+    return () => removeEventListener('keydown', k);
+  }, [onClose]);
+
+  async function post(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr('');
+    const r = await addComment(guideId, partId, draft);
+    setBusy(false);
+    if (r.error) return setErr(r.error);
+    const next = [...(list || []), r.comment!];
+    setList(next);
+    setDraft('');
+    onCount(next.length);
+  }
+  async function remove(c: Comment) {
+    if (!confirm('Delete this?')) return;
+    const m = await deleteComment(c.id);
+    if (m) return setErr(m);
+    const next = (list || []).filter((x) => x.id !== c.id);
+    setList(next);
+    onCount(next.length);
+  }
+
+  return (
+    <div className="edmodal" role="dialog" aria-modal="true" aria-label={`Questions about ${partName}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="edbox steppanel">
+        <div className="sheet-h">
+          <b>Questions about {partName}</b>
+          <button type="button" className="x" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </div>
+        {err ? (
+          <p className="err danger" role="alert">
+            {err}
+          </p>
+        ) : null}
+        {list === null ? (
+          <p className="mute small">Loading…</p>
+        ) : list.length ? (
+          <ul className="cmts">
+            {list.map((c) => (
+              <li key={c.id} className={c.user_id === authorId ? 'by-writer' : ''}>
+                <div className="cmt-h">
+                  <b>{c.username}</b>
+                  {c.user_id === authorId ? <span className="writer-b">Writer</span> : null} <span className="mute small">· {ago(c.created_at)}</span>
+                  {userId && (c.user_id === userId || isAuthor) ? (
+                    <button type="button" className="linkbtn small" onClick={() => remove(c)}>
+                      Delete
+                    </button>
+                  ) : null}
+                </div>
+                <p>{c.body}</p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mute small">{isAuthor ? 'No questions about this part yet.' : 'Stuck here, or something not where the guide says? Ask, and the writer and other players can answer.'}</p>
+        )}
+        {userId ? (
+          <form className="cmtform" onSubmit={post}>
+            <textarea rows={2} value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1000} placeholder={isAuthor ? 'Answer as the writer' : 'Ask a question'} aria-label={isAuthor ? 'Answer' : 'Ask a question'} />
+            <button type="submit" className="btn pri" disabled={busy || !draft.trim()}>
+              {isAuthor ? 'Answer' : 'Ask'}
+            </button>
+          </form>
+        ) : (
+          <Link className="btn" href={login}>
+            Sign in to ask
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}

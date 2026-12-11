@@ -5,6 +5,26 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { mediaUrl } from '@/lib/media';
 
 export type PickGame = { id: string; name: string; cover_url?: string | null; guides?: number };
+/** a game found on Wikipedia that isn't on HundroRun yet */
+export type WebGame = { name: string; year?: number; cover?: string };
+
+/** Any video game, from Wikipedia: name, year and box art. Runs in the reader's browser. */
+async function searchWeb(q: string, signal: AbortSignal): Promise<WebGame[]> {
+  const u = new URL('https://en.wikipedia.org/w/api.php');
+  Object.entries({ action: 'query', generator: 'search', gsrsearch: `${q} video game`, gsrnamespace: '0', gsrlimit: '12', prop: 'pageimages|description', piprop: 'thumbnail', pithumbsize: '320', format: 'json', origin: '*' }).forEach(([k, v]) => u.searchParams.set(k, v));
+  const r = await fetch(u, { signal });
+  if (!r.ok) return [];
+  const j = (await r.json()) as { query?: { pages?: Record<string, { index: number; title: string; description?: string; thumbnail?: { source: string } }> } };
+  return Object.values(j.query?.pages || {})
+    .filter((p) => /video game/i.test(p.description || '') && !/series|franchise|character|company|developer|list of/i.test(p.description || ''))
+    .sort((a, b) => a.index - b.index)
+    .slice(0, 8)
+    .map((p) => ({
+      name: p.title.replace(/\s*\((\d{4} )?video game\)$/i, ''),
+      year: Number((p.description || '').match(/\b(19[5-9]\d|20\d\d)\b/)?.[1]) || undefined,
+      cover: p.thumbnail?.source && /^https:\/\/upload\.wikimedia\.org\//.test(p.thumbnail.source) ? p.thumbnail.source : undefined,
+    }));
+}
 
 const ROMAN: Record<string, string> = { i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10', xi: '11', xii: '12', xiii: '13', xiv: '14', xv: '15', xvi: '16' };
 const norm = (s: string) =>
@@ -41,7 +61,7 @@ function score(q: string[], k: ReturnType<typeof keys>) {
   return s;
 }
 
-export default function GamePicker({ games, onPick, onNew, onClose }: { games: PickGame[]; onPick: (id: string) => void; onNew: (name: string) => void; onClose?: () => void }) {
+export default function GamePicker({ games, onPick, onNew, onClose }: { games: PickGame[]; onPick: (id: string) => void; onNew: (name: string, from?: WebGame) => void; onClose?: () => void }) {
   const [q, setQ] = useState('');
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => box.current?.focus(), []);
@@ -62,6 +82,25 @@ export default function GamePicker({ games, onPick, onNew, onClose }: { games: P
     [q, index],
   );
 
+  // games not on HundroRun yet: looked up on Wikipedia while the writer types
+  const [web, setWeb] = useState<{ q: string; list: WebGame[] } | null>(null);
+  const qt = q.trim();
+  useEffect(() => {
+    if (qt.length < 3) return;
+    const ctl = new AbortController();
+    const t = setTimeout(() => {
+      searchWeb(qt, ctl.signal)
+        .then((list) => setWeb({ q: qt, list }))
+        .catch(() => {});
+    }, 350);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [qt]);
+  const known = useMemo(() => new Set(games.map((g) => norm(g.name).join(' '))), [games]);
+  const webList = web && web.q === qt ? web.list.filter((w) => !known.has(norm(w.name).join(' '))) : [];
+
   const row = (g: PickGame) => (
     <button key={g.id} type="button" className="gprow" onClick={() => onPick(g.id)}>
       {g.cover_url ? <img src={mediaUrl(g.cover_url)} alt="" loading="lazy" /> : <span className="gpnoart">{g.name.slice(0, 1)}</span>}
@@ -81,11 +120,25 @@ export default function GamePicker({ games, onPick, onNew, onClose }: { games: P
             </button>
           ) : null}
         </div>
-        <input ref={box} type="search" className="gpsearch" placeholder={`Search ${games.length.toLocaleString()} games (try “gta 6”)`} value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" />
+        <input ref={box} type="search" className="gpsearch" placeholder="Search any game (try “hollow knight” or “gta 6”)" value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" />
         <div className="gplist">
           {qn.length ? (
-            found.length ? (
-              found.map(row)
+            found.length || webList.length ? (
+              <>
+                {found.map(row)}
+        {qn.length && webList.length ? (
+          <>
+            <div className="gphead">Not on HundroRun yet: be the first to write about it</div>
+            {webList.map((w) => (
+              <button key={w.name} type="button" className="gprow" onClick={() => onNew(w.name, w)}>
+                {w.cover ? <img src={w.cover} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span className="gpnoart">{w.name.slice(0, 1)}</span>}
+                <span className="gpname">{w.name}</span>
+                {w.year ? <span className="gpn">{w.year}</span> : null}
+              </button>
+            ))}
+          </>
+        ) : null}
+              </>
             ) : (
               <p className="mute" style={{ margin: '6px 2px' }}>
                 No game matches “{q.trim()}”.
@@ -96,7 +149,7 @@ export default function GamePicker({ games, onPick, onNew, onClose }: { games: P
               {popular.length ? <div className="gphead">Popular on HundroRun</div> : null}
               {popular.map(row)}
               <p className="mute" style={{ margin: '10px 2px 0', fontSize: 14.5 }}>
-                Type a name or short name to find any game.
+                Type a name or short name. Any game works: if it isn’t here yet, we’ll find it.
               </p>
             </>
           )}

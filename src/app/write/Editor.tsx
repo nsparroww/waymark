@@ -6,6 +6,8 @@ import { supabaseBrowser } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import { COMP_COLORS, pinCat, pinCats, render, TYPES } from '@/lib/format';
 import GuideSetup from '@/components/GuideSetup';
+import StartGuide, { starter } from '@/components/StartGuide';
+import BlockEditor from '@/components/BlockEditor';
 import type { GuideSetup as Setup } from '@/lib/setup';
 import { mountMap } from '@/lib/map-dom';
 import { mountSplits } from '@/lib/splits-dom';
@@ -17,7 +19,7 @@ import { mediaUrl } from '@/lib/media';
 import GuideReview from '@/app/play/[id]/GuideReview';
 import type { EntryInfo, GuideDoc, GuideType, MapSpec, Pin } from '@/lib/types';
 
-export type Draft = { game: string; newGame: string; type: string; title: string; summary: string; body: string; pins: Pin[]; images: Record<string, string>; map: MapSpec | null; setup?: Setup };
+export type Draft = { game: string; newGame: string; newGameCover?: string; newGameYear?: number; type: string; title: string; summary: string; body: string; pins: Pin[]; images: Record<string, string>; map: MapSpec | null; setup?: Setup };
 
 const TPL: Record<GuideType, string> = {
   complete: `# Before you start
@@ -115,7 +117,7 @@ export default function Editor({
   gameParam?: string;
 }) {
   const router = useRouter();
-  const blank = (): Draft => ({ game: gameParam && games.some((g) => g.id === gameParam) ? gameParam : '', newGame: '', type: 'complete', title: '', summary: '', body: TPL.complete, pins: [], images: {}, map: null, setup: {} });
+  const blank = (): Draft => ({ game: gameParam && games.some((g) => g.id === gameParam) ? gameParam : '', newGame: '', type: 'complete', title: '', summary: '', body: '', pins: [], images: {}, map: null, setup: {} });
   const [d, setD] = useState<Draft>(() => initial || blank());
   const chosen = games.find((g) => g.id === d.game);
   const [tab, setTab] = useState<'write' | 'map' | 'preview'>('write');
@@ -125,6 +127,8 @@ export default function Editor({
   const [toastMsg, setToastMsg] = useState('');
   const [pending, setPending] = useState<(Partial<Pin> & { x: number; y: number; edit?: boolean }) | null>(null);
   const [picker, setPicker] = useState(false);
+  // a brand-new guide starts with three questions (StartGuide), not a template
+  const [starting, setStarting] = useState(mode === 'new' && !initial);
   const [gamePick, setGamePick] = useState(false); // the game chooser; it also opens on its own while no game is chosen
   const [gameEntries, setEntries] = useState<Record<string, EntryInfo>>({});
   const entries = useMemo(() => (d.game === '__new' ? {} : gameEntries), [d.game, gameEntries]);
@@ -133,6 +137,22 @@ export default function Editor({
   const [setupOpen, setSetupOpen] = useState(false);
   const [more, setMore] = useState(false);
   const [markPick, setMarkPick] = useState(false);
+  // Blocks (no codes to learn) or the plain text underneath; the writer's choice is remembered
+  const [view, setView] = useState<'blocks' | 'text'>('blocks');
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only preference
+      if (localStorage.getItem('wm:edview') === 'text') setView('text');
+    } catch {}
+  }, []);
+  const pickView = (v: 'blocks' | 'text') => {
+    setView(v);
+    try {
+      localStorage.setItem('wm:edview', v);
+    } catch {}
+  };
+  const blkImg = useRef<HTMLInputElement>(null);
+  const blkResolve = useRef<((k: string | null) => void) | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
   const caret = useRef<[number, number] | null>(null);
   const prevRef = useRef<HTMLDivElement>(null);
@@ -152,6 +172,7 @@ export default function Editor({
     try {
       const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
       // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage, read after hydration
+      if (saved?.body) setStarting(false);
       if (saved?.body) setD({ ...saved, game: gameParam && games.some((g) => g.id === gameParam) && !saved.title ? gameParam : saved.game });
     } catch {}
   }, [mode, gameParam, games]);
@@ -264,6 +285,30 @@ export default function Editor({
     }
   }
 
+  /** for the block view: pick one picture, upload it, return its key */
+  function pickBlockImage(): Promise<string | null> {
+    return new Promise((res) => {
+      blkResolve.current = res;
+      blkImg.current?.click();
+    });
+  }
+  async function uploadBlockImage(f: File | undefined) {
+    const res = blkResolve.current;
+    blkResolve.current = null;
+    if (!f || !f.type.startsWith('image/')) return res?.(null);
+    try {
+      toast('Uploading picture…');
+      const { path } = await upload(f, 1600);
+      const key = 'i' + uniqueId();
+      setD((x) => ({ ...x, images: { ...x.images, [key]: path } }));
+      toast('Picture added');
+      res?.(key);
+    } catch (e) {
+      toast((e as Error).message);
+      res?.(null);
+    }
+  }
+
   async function uploadMap(f: File) {
     try {
       toast('Uploading map…');
@@ -303,7 +348,7 @@ export default function Editor({
       try {
         localStorage.removeItem(DRAFT_KEY);
       } catch {}
-    router.push(`/guides/${res.id}`);
+    router.push(`/guides/${res.id}${mode === 'edit' ? '' : '?published=1'}`);
     router.refresh();
   }
 
@@ -370,7 +415,7 @@ export default function Editor({
           <div>
             <h1 style={{ fontSize: 'clamp(30px,3.6vw,42px)' }}>{mode === 'edit' ? 'Edit your guide' : 'Write a guide'}</h1>
             <p className="mute" style={{ margin: '6px 0 0' }}>
-              {mode === 'fork' ? `Editing a copy of “${forkTitle}”. Publishing creates your own version.` : mode === 'edit' ? 'Changes go live when you save; the version number goes up.' : 'Pick a template, write in plain text, drop in screenshots, pin the map.'}
+              {mode === 'fork' ? `Editing a copy of “${forkTitle}”. Publishing creates your own version.` : mode === 'edit' ? 'Changes go live when you save; the version number goes up.' : 'Your guide, your way: add steps, tips, spoilers and screenshots as you go.'}
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -385,6 +430,7 @@ export default function Editor({
                     return;
                   }
                   setD(blank());
+                  setStarting(true);
                   setSure(false);
                 }}
               >
@@ -417,7 +463,7 @@ export default function Editor({
             <label htmlFor="e-game">Game</label>
             <button type="button" id="e-game" className={d.game ? 'gamefield' : 'gamefield empty'} onClick={() => setGamePick(true)}>
               {/* eslint-disable-next-line @next/next/no-img-element -- small cover thumbnail */}
-              {chosen?.cover_url ? <img src={mediaUrl(chosen.cover_url)} alt="" /> : null}
+              {chosen?.cover_url ? <img src={mediaUrl(chosen.cover_url)} alt="" /> : d.game === '__new' && d.newGameCover ? <img src={d.newGameCover} alt="" referrerPolicy="no-referrer" /> : null}
               <span>{chosen ? chosen.name : d.game === '__new' ? 'New game' : 'Choose a game…'}</span>
               <small>Change</small>
             </button>
@@ -429,8 +475,8 @@ export default function Editor({
                   set({ game: id });
                   setGamePick(false);
                 }}
-                onNew={(name) => {
-                  set({ game: '__new', newGame: name });
+                onNew={(name, from) => {
+                  set({ game: '__new', newGame: name, newGameCover: from?.cover, newGameYear: from?.year });
                   setGamePick(false);
                 }}
                 onClose={d.game ? () => setGamePick(false) : mode === 'new' ? () => router.back() : undefined}
@@ -444,8 +490,9 @@ export default function Editor({
               value={d.type}
               onChange={(e) => {
                 const t = e.target.value as GuideType;
-                const old = TPL[d.type as GuideType]?.trim();
-                set({ type: t, ...(!d.body.trim() || d.body.trim() === old ? { body: TPL[t] } : {}) });
+                const b = d.body.trim();
+                const pristine = !b || b === TPL[d.type as GuideType]?.trim() || b === starter(d.type as GuideType, d.setup?.part || '').trim();
+                set({ type: t, ...(pristine ? { body: starter(t, d.setup?.part || '') } : {}) });
               }}
             >
               {/* collectibles live in each game's compendium: the type stays only for guides that already use it */}
@@ -479,6 +526,31 @@ export default function Editor({
             ))}
           </div>
           <div className="pane p-write">
+            <div className="edview" role="group" aria-label="How to write">
+              <button type="button" aria-pressed={view === 'blocks'} onClick={() => pickView('blocks')}>
+                Simple
+              </button>
+              <button type="button" aria-pressed={view === 'text'} onClick={() => pickView('text')} title="The plain text underneath, with formatting codes">
+                Text
+              </button>
+            </div>
+            {view === 'blocks' ? (
+              <>
+                <BlockEditor body={d.body} onChange={(body) => set({ body })} type={d.type} part={d.setup?.part || ''} images={d.images} pickImage={pickBlockImage} />
+                <div className="edimport">
+                  <ImportGuide hasText={!!d.body.trim() && !Object.values(TPL).includes(d.body)} onImport={(r) => set({ body: r.body, ...(r.title && !d.title.trim() ? { title: r.title } : {}) })} />
+                  <span className="mute small">Already wrote this guide somewhere else? Bring it in.</span>
+                </div>
+                <p className="mute small" style={{ margin: '6px 0 0' }}>
+                  Map pins and compendium links are in the Text view for now.
+                </p>
+              </>
+            ) : null}
+            <input type="file" ref={blkImg} accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => {
+              uploadBlockImage(e.target.files?.[0]);
+              e.target.value = '';
+            }} />
+            <div className="ed-text" hidden={view !== 'text'}>
             <div className="tbar">
               {[...CORE, ...typeTools].map((l) => (
                 <button key={l} type="button" onClick={() => tool(l)} className={typeTools.includes(l) ? 'tt-type' : ''}>
@@ -655,6 +727,7 @@ export default function Editor({
                 </table>
               </div>
             </details>
+            </div>
           </div>
 
           <div className="pane p-map medit">
@@ -739,6 +812,20 @@ export default function Editor({
           </div>
         </div>
       </div>
+      {starting && d.game && !gamePick ? (
+        <StartGuide
+          gameName={chosen?.name || d.newGame || 'your game'}
+          onChangeGame={() => setGamePick(true)}
+          onClose={() => {
+            setStarting(false);
+            if (!d.body.trim()) set({ body: starter(d.type as GuideType, d.setup?.part || '') });
+          }}
+          onDone={({ type, part, title }) => {
+            set({ type, title, setup: { ...(d.setup || {}), ...(part ? { part } : {}) }, body: starter(type, part) });
+            setStarting(false);
+          }}
+        />
+      ) : null}
       {setupOpen ? (
         <GuideSetup
           initial={d.setup}

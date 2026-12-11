@@ -15,7 +15,7 @@ import { mountMap, type MapApi } from '@/lib/map-dom';
 import { mountSplits, type SplitApi } from '@/lib/splits-dom';
 import type { GuideDoc, GuideType } from '@/lib/types';
 import { loadStepInfo, type StepInfo } from '@/lib/feedback';
-import { GuideFix, StepPanel } from '@/components/Feedback';
+import { GuideFix, QuestionsPanel, StepPanel } from '@/components/Feedback';
 import dynamic from 'next/dynamic';
 // the map (and its styles) load only when a reader opens it
 const StepMap = dynamic(() => import('@/components/StepMap'), { ssr: false });
@@ -24,6 +24,7 @@ import type { GameMap, MapPin } from '@/components/MapView';
 import { isStepPin, STEP_COLOR } from '@/lib/steppins';
 import { partName, toolOn } from '@/lib/setup';
 import { guidePath } from '@/lib/guide-url';
+import { changedSince, fingerprints, lastRead, saveRead } from '@/lib/lastread';
 
 type Meta = { type: GuideType; version: number; updated_at: string; like_count: number; author: string; authorId?: string | null; isMine: boolean };
 
@@ -60,6 +61,7 @@ export default function GuideReader({
   gameMap,
   spoilerFree = false,
   tipUrl = null,
+  news = null,
 }: {
   guide: GuideDoc;
   meta: Meta;
@@ -74,10 +76,33 @@ export default function GuideReader({
   spoilerFree?: boolean;
   /** the author's Ko-fi/PayPal… link */
   tipUrl?: string | null;
+  /** the writer's latest "What's new" note: shown to readers who were here before it */
+  news?: { note: string; created_at: string } | null;
 }) {
   const router = useRouter();
   const signedIn = initialProgress !== null;
   const r = useMemo(() => render(guide, comp.entries), [guide, comp.entries]);
+
+  // --- "new since you last read": compare this visit with the reader's last one, then remember this one
+  const [since, setSince] = useState<{ ids: string[]; news: { note: string; created_at: string } | null } | null>(null);
+  useEffect(() => {
+    if (meta.isMine || !published) return;
+    const now = fingerprints(guide.body, r.toc.map((t) => t.id));
+    if (!now) return;
+    const prev = lastRead(guide.id);
+    saveRead(guide.id, { at: new Date().toISOString(), v: meta.version, h: now });
+    if (!prev) return;
+    const ids = prev.v === meta.version ? [] : changedSince(prev, now);
+    const freshNews = news && news.created_at > prev.at ? news : null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only history, read after hydration
+    if (ids.length || freshNews) setSince({ ids, news: freshNews });
+  }, [guide.id, guide.body, r.toc, meta.version, meta.isMine, published, news]);
+  useEffect(() => {
+    if (!since?.ids.length) return;
+    const els = since.ids.map((id) => document.getElementById(id)).filter(Boolean) as HTMLElement[];
+    els.forEach((el) => el.setAttribute('data-upd', 'Updated'));
+    return () => els.forEach((el) => el.removeAttribute('data-upd'));
+  }, [since]);
   const localKey = 'wm:p:' + guide.id;
   const setup = guide.setup;
   const PART = partName(setup);
@@ -467,6 +492,29 @@ export default function GuideReader({
   const [steps, setSteps] = useState<StepInfo>({ comments: {}, tally: {}, mine: {} });
   const [guideFix, setGuideFix] = useState(false);
   const [panel, setPanel] = useState<{ id: string; text: string; unverified: boolean } | null>(null);
+  const [askPart, setAskPart] = useState<{ id: string; name: string } | null>(null);
+  // "Questions" at the end of each part: readers ask, the writer answers (stored as comments on the part)
+  useEffect(() => {
+    const doc = docRef.current;
+    if (!doc || !published) return;
+    doc.querySelectorAll('.secask').forEach((x) => x.remove());
+    const parts = r.toc.filter((t) => t.lv === 1);
+    for (const t of parts) {
+      const h: HTMLElement | null = doc.querySelector<HTMLElement>(`#${CSS.escape(t.id)}`);
+      const box = h?.parentElement;
+      if (!h || !box) continue;
+      let end: Element | null = h.nextElementSibling;
+      while (end && !/^H[12]$/.test(end.tagName)) end = end.nextElementSibling;
+      const n = steps.comments[t.id] || 0;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'secask';
+      b.dataset.part = t.id;
+      b.dataset.name = t.text;
+      b.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg> ${n ? `${n} question${n === 1 ? '' : 's'} about this ${PART.toLowerCase()}` : meta.isMine ? 'Questions from readers show up here' : `Stuck? Ask about this ${PART.toLowerCase()}`}`;
+      box.insertBefore(b, end);
+    }
+  }, [steps, published, r.html, r.toc, meta.isMine, PART]);
   useEffect(() => {
     if (!published) return;
     loadStepInfo(guide.id, userId).then(setSteps);
@@ -576,6 +624,12 @@ export default function GuideReader({
         requestAnimationFrame(() => mapApi.current?.select(pin.dataset.pin!));
         return;
       }
+      const ask = t.closest<HTMLElement>('.secask[data-part]');
+      if (ask) {
+        e.preventDefault();
+        setAskPart({ id: ask.dataset.part!, name: ask.dataset.name || PART });
+        return;
+      }
       const act = t.closest<HTMLElement>('.stepact[data-step]');
       if (act) {
         e.preventDefault();
@@ -610,7 +664,7 @@ export default function GuideReader({
       doc.removeEventListener('click', onClick);
       doc.removeEventListener('keydown', onKey);
     };
-  }, [persist, r.checkEntries, r.checkText, comp.entries, toast, goNext, checkSkipped, stepPins, router, game.id, guide.id, troKeys]);
+  }, [persist, r.checkEntries, r.checkText, comp.entries, toast, goNext, checkSkipped, stepPins, router, game.id, guide.id, troKeys, PART]);
 
   // --- map
   useEffect(() => {
@@ -852,14 +906,43 @@ export default function GuideReader({
               )}
             </div>
           ) : null}
-          {!signedIn && r.checks.length ? (
+          {!signedIn && doneCount > 0 ? (
             <p className="note gsign">
               Ticks are saved in this browser. <Link href={`/login?next=/guides/${guide.id}`}>Sign in</Link> to keep them everywhere.
             </p>
           ) : null}
+          {since ? (
+            <div className="since" role="note">
+              <div className="since-h">
+                <b>{since.ids.length ? `Updated since you last read` : `New from ${meta.author}`}</b>
+                <button type="button" className="linkbtn" onClick={() => setSince(null)} aria-label="Dismiss">
+                  ×
+                </button>
+              </div>
+              {since.news ? (
+                <p>
+                  📣 {since.news.note} <span className="mute small">{fmtDate(since.news.created_at)}</span>
+                </p>
+              ) : null}
+              {since.ids.length ? (
+                <div className="since-l">
+                  {since.ids.slice(0, 6).map((id) => {
+                    const t = r.toc.find((x) => x.id === id);
+                    const hid = tocHidden.has(id);
+                    return (
+                      <button key={id} type="button" className="chip sm" onClick={() => jumpTo(id)}>
+                        {hid ? 'A part you haven’t reached' : t?.text || 'A part'}
+                      </button>
+                    );
+                  })}
+                  {since.ids.length > 6 ? <span className="mute small">and {since.ids.length - 6} more, marked “Updated” below</span> : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <div className="tools">
             {guidePins.length && on('map') ? (
-              <button type="button" className="btn sm" onClick={() => setStepMap('')}>
+              <button type="button" className={`btn sm${side ? ' dupside' : ''}`} onClick={() => setStepMap('')}>
                 📍 Map · {guidePins.length}
               </button>
             ) : null}
@@ -879,12 +962,12 @@ export default function GuideReader({
               </button>
             ) : null}
             {showTro ? (
-              <button type="button" className="btn sm" onClick={() => setTroOpen(true)}>
+              <button type="button" className={`btn sm${side ? ' dupside' : ''}`} onClick={() => setTroOpen(true)}>
                 🏆 Trophies · {troCount}/{troTotal}
               </button>
             ) : null}
             {entryKeys.length && !isRun && on('compendium') ? (
-              <Link className="btn sm" href={`/games/${game.id}/compendium`}>
+              <Link className={`btn sm${side ? ' dupside' : ''}`} href={`/games/${game.id}/compendium`}>
                 <span dangerouslySetInnerHTML={{ __html: BOOKSM }} /> Compendium {`${compCount}/${entryKeys.length}`}
               </Link>
             ) : null}
@@ -1441,6 +1524,19 @@ export default function GuideReader({
       ) : null}
       {guideFix ? (
         <GuideFix guideId={guide.id} userId={userId} login={`/login?next=${encodeURIComponent(`/guides/${guide.id}`)}`} forkHref={`/write?fork=${guide.id}`} onClose={() => setGuideFix(false)} />
+      ) : null}
+      {askPart ? (
+        <QuestionsPanel
+          guideId={guide.id}
+          partId={askPart.id}
+          partName={askPart.name}
+          userId={userId}
+          authorId={meta.authorId}
+          isAuthor={meta.isMine}
+          login={`/login?next=${encodeURIComponent(`/guides/${guide.id}#${askPart.id}`)}`}
+          onClose={() => setAskPart(null)}
+          onCount={(n) => setSteps((s) => ({ ...s, comments: { ...s.comments, [askPart.id]: n } }))}
+        />
       ) : null}
       {panel ? (
         <StepPanel
