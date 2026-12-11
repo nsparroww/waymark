@@ -13,8 +13,9 @@ import { loadCompendium } from '@/lib/compendium';
 import GuideReader from './GuideReader';
 import { AuthorBox } from '@/components/AuthorLinks';
 import PostUpdate from '@/components/PostUpdate';
+import Published from '@/components/Published';
 import DeleteGuideButton from '@/components/DeleteGuideButton';
-import { fmtDate, withinDays } from '@/lib/format';
+import { withinDays } from '@/lib/format';
 import type { GuideDoc, GuideType } from '@/lib/types';
 
 
@@ -146,12 +147,7 @@ export const guidePage = (v: Viewer) =>
           </div>
         </div>
       ) : null}
-      {freshNews ? (
-        <div className="wrap gnews" role="note">
-          <b>📣 What’s new</b> <span className="mute small">{fmtDate(freshNews.created_at)}</span>
-          <span>{freshNews.note}</span>
-        </div>
-      ) : null}
+      {mine && g.status === 'published' ? <Published title={g.title} path={guidePath(g)} author={author} steps={g.check_count || 0} sections={g.section_count || 0} /> : null}
       <GuideReader
       guide={doc}
       meta={{ type: g.type as GuideType, version: g.version, updated_at: g.updated_at, like_count: g.like_count, author, authorId: (g.author as unknown as { username: string } | null) ? g.author_id : null, isMine: !!user && g.author_id === user.id }}
@@ -164,6 +160,7 @@ export const guidePage = (v: Viewer) =>
       gameMap={toGameMap(gm)}
       spoilerFree={!!g.spoiler_free}
       tipUrl={g.status === 'published' ? tipUrl : null}
+      news={freshNews ? { note: freshNews.note, created_at: freshNews.created_at } : null}
       />
       {g.status === 'published' && parts.length > 1 ? (
         <nav className="wrap mlinksbox" aria-label="Each part on its own page">

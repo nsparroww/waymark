@@ -1236,3 +1236,33 @@ html[data-sd=down] .scrolljump{opacity:0;pointer-events:none}
 .wanted li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;border:1px solid var(--line);border-radius:12px;padding:10px 14px}
 .wanted .wn{flex:1 1 200px;min-width:0;font-weight:700;overflow-wrap:anywhere}
 .wanted .wc{color:var(--mute);font-size:14px}
+/* starting a new guide: three quick questions */
+.sgbox{width:min(560px,100%)}
+.sg-n{display:block;font-weight:700}
+.sg-change{min-height:0;padding:0;font-size:inherit}
+.sg-kinds{display:grid;gap:8px}
+.sg-kind{display:grid;grid-template-columns:44px 1fr;gap:12px;align-items:center;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);cursor:pointer;font:inherit}
+.sg-kind:hover,.sg-kind[aria-pressed=true]{border-color:var(--blaze);background:color-mix(in srgb,var(--blaze) 7%,var(--bg))}
+.sg-kind b{display:block;font-size:16.5px}
+.sg-kind small{display:block;color:var(--mute);font-size:14px;line-height:1.35;margin-top:2px}
+.sg-ic{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;font-size:21px;background:var(--panel)}
+.sg-foot{display:flex;justify-content:space-between;gap:8px}
+/* the moment a guide is published */
+.pubbox{width:min(520px,100%);text-align:center;justify-items:center;gap:14px;padding:26px 22px 22px}
+.pub-burst{font-size:54px;line-height:1;animation:pubpop .5s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pubpop{from{transform:scale(.3) rotate(-20deg);opacity:0}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.pub-burst{animation:none}}
+.pub-h{font-size:26px;font-family:var(--f-head,inherit)}
+.pub-link{display:flex;gap:8px;width:100%}
+.pub-link input{flex:1;min-width:0;font:15px var(--f-body),sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.pub-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+@media(max-width:640px){.pubbox{align-content:center}}
+/* the guide page: tools already in the side panel aren't repeated above the guide on wide screens */
+@media(min-width:1200px){.ghead.withside .tools .dupside{display:none}}
+/* new since you last read */
+.since{margin-top:14px;padding:10px 14px 12px;border:1px solid var(--line);border-left:4px solid var(--blaze);border-radius:10px;background:var(--panel);display:grid;gap:8px}
+.since-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.since-h .linkbtn{font-size:22px;min-height:32px;padding:0 6px;color:var(--mute)}
+.since p{margin:0}
+.since-l{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+[data-upd]::after{content:attr(data-upd);display:inline-block;margin-left:10px;padding:2px 8px;border-radius:99px;background:var(--blaze);color:#1a0a03;font:800 11.5px var(--f-body),sans-serif;letter-spacing:.03em;text-transform:uppercase;vertical-align:middle}

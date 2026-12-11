@@ -24,6 +24,7 @@ import type { GameMap, MapPin } from '@/components/MapView';
 import { isStepPin, STEP_COLOR } from '@/lib/steppins';
 import { partName, toolOn } from '@/lib/setup';
 import { guidePath } from '@/lib/guide-url';
+import { changedSince, fingerprints, lastRead, saveRead } from '@/lib/lastread';
 
 type Meta = { type: GuideType; version: number; updated_at: string; like_count: number; author: string; authorId?: string | null; isMine: boolean };
 
@@ -60,6 +61,7 @@ export default function GuideReader({
   gameMap,
   spoilerFree = false,
   tipUrl = null,
+  news = null,
 }: {
   guide: GuideDoc;
   meta: Meta;
@@ -74,10 +76,33 @@ export default function GuideReader({
   spoilerFree?: boolean;
   /** the author's Ko-fi/PayPal… link */
   tipUrl?: string | null;
+  /** the writer's latest "What's new" note: shown to readers who were here before it */
+  news?: { note: string; created_at: string } | null;
 }) {
   const router = useRouter();
   const signedIn = initialProgress !== null;
   const r = useMemo(() => render(guide, comp.entries), [guide, comp.entries]);
+
+  // --- "new since you last read": compare this visit with the reader's last one, then remember this one
+  const [since, setSince] = useState<{ ids: string[]; news: { note: string; created_at: string } | null } | null>(null);
+  useEffect(() => {
+    if (meta.isMine || !published) return;
+    const now = fingerprints(guide.body, r.toc.map((t) => t.id));
+    if (!now) return;
+    const prev = lastRead(guide.id);
+    saveRead(guide.id, { at: new Date().toISOString(), v: meta.version, h: now });
+    if (!prev) return;
+    const ids = prev.v === meta.version ? [] : changedSince(prev, now);
+    const freshNews = news && news.created_at > prev.at ? news : null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only history, read after hydration
+    if (ids.length || freshNews) setSince({ ids, news: freshNews });
+  }, [guide.id, guide.body, r.toc, meta.version, meta.isMine, published, news]);
+  useEffect(() => {
+    if (!since?.ids.length) return;
+    const els = since.ids.map((id) => document.getElementById(id)).filter(Boolean) as HTMLElement[];
+    els.forEach((el) => el.setAttribute('data-upd', 'Updated'));
+    return () => els.forEach((el) => el.removeAttribute('data-upd'));
+  }, [since]);
   const localKey = 'wm:p:' + guide.id;
   const setup = guide.setup;
   const PART = partName(setup);
@@ -852,14 +877,43 @@ export default function GuideReader({
               )}
             </div>
           ) : null}
-          {!signedIn && r.checks.length ? (
+          {!signedIn && doneCount > 0 ? (
             <p className="note gsign">
               Ticks are saved in this browser. <Link href={`/login?next=/guides/${guide.id}`}>Sign in</Link> to keep them everywhere.
             </p>
           ) : null}
+          {since ? (
+            <div className="since" role="note">
+              <div className="since-h">
+                <b>{since.ids.length ? `Updated since you last read` : `New from ${meta.author}`}</b>
+                <button type="button" className="linkbtn" onClick={() => setSince(null)} aria-label="Dismiss">
+                  ×
+                </button>
+              </div>
+              {since.news ? (
+                <p>
+                  📣 {since.news.note} <span className="mute small">{fmtDate(since.news.created_at)}</span>
+                </p>
+              ) : null}
+              {since.ids.length ? (
+                <div className="since-l">
+                  {since.ids.slice(0, 6).map((id) => {
+                    const t = r.toc.find((x) => x.id === id);
+                    const hid = tocHidden.has(id);
+                    return (
+                      <button key={id} type="button" className="chip sm" onClick={() => jumpTo(id)}>
+                        {hid ? 'A part you haven’t reached' : t?.text || 'A part'}
+                      </button>
+                    );
+                  })}
+                  {since.ids.length > 6 ? <span className="mute small">and {since.ids.length - 6} more, marked “Updated” below</span> : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <div className="tools">
             {guidePins.length && on('map') ? (
-              <button type="button" className="btn sm" onClick={() => setStepMap('')}>
+              <button type="button" className={`btn sm${side ? ' dupside' : ''}`} onClick={() => setStepMap('')}>
                 📍 Map · {guidePins.length}
               </button>
             ) : null}
@@ -879,12 +933,12 @@ export default function GuideReader({
               </button>
             ) : null}
             {showTro ? (
-              <button type="button" className="btn sm" onClick={() => setTroOpen(true)}>
+              <button type="button" className={`btn sm${side ? ' dupside' : ''}`} onClick={() => setTroOpen(true)}>
                 🏆 Trophies · {troCount}/{troTotal}
               </button>
             ) : null}
             {entryKeys.length && !isRun && on('compendium') ? (
-              <Link className="btn sm" href={`/games/${game.id}/compendium`}>
+              <Link className={`btn sm${side ? ' dupside' : ''}`} href={`/games/${game.id}/compendium`}>
                 <span dangerouslySetInnerHTML={{ __html: BOOKSM }} /> Compendium {`${compCount}/${entryKeys.length}`}
               </Link>
             ) : null}
