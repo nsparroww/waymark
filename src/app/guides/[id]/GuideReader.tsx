@@ -15,7 +15,7 @@ import { mountMap, type MapApi } from '@/lib/map-dom';
 import { mountSplits, type SplitApi } from '@/lib/splits-dom';
 import type { GuideDoc, GuideType } from '@/lib/types';
 import { loadStepInfo, type StepInfo } from '@/lib/feedback';
-import { GuideFix, StepPanel } from '@/components/Feedback';
+import { GuideFix, QuestionsPanel, StepPanel } from '@/components/Feedback';
 import dynamic from 'next/dynamic';
 // the map (and its styles) load only when a reader opens it
 const StepMap = dynamic(() => import('@/components/StepMap'), { ssr: false });
@@ -492,6 +492,29 @@ export default function GuideReader({
   const [steps, setSteps] = useState<StepInfo>({ comments: {}, tally: {}, mine: {} });
   const [guideFix, setGuideFix] = useState(false);
   const [panel, setPanel] = useState<{ id: string; text: string; unverified: boolean } | null>(null);
+  const [askPart, setAskPart] = useState<{ id: string; name: string } | null>(null);
+  // "Questions" at the end of each part: readers ask, the writer answers (stored as comments on the part)
+  useEffect(() => {
+    const doc = docRef.current;
+    if (!doc || !published) return;
+    doc.querySelectorAll('.secask').forEach((x) => x.remove());
+    const parts = r.toc.filter((t) => t.lv === 1);
+    for (const t of parts) {
+      const h: HTMLElement | null = doc.querySelector<HTMLElement>(`#${CSS.escape(t.id)}`);
+      const box = h?.parentElement;
+      if (!h || !box) continue;
+      let end: Element | null = h.nextElementSibling;
+      while (end && !/^H[12]$/.test(end.tagName)) end = end.nextElementSibling;
+      const n = steps.comments[t.id] || 0;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'secask';
+      b.dataset.part = t.id;
+      b.dataset.name = t.text;
+      b.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg> ${n ? `${n} question${n === 1 ? '' : 's'} about this ${PART.toLowerCase()}` : meta.isMine ? 'Questions from readers show up here' : `Stuck? Ask about this ${PART.toLowerCase()}`}`;
+      box.insertBefore(b, end);
+    }
+  }, [steps, published, r.html, r.toc, meta.isMine, PART]);
   useEffect(() => {
     if (!published) return;
     loadStepInfo(guide.id, userId).then(setSteps);
@@ -601,6 +624,12 @@ export default function GuideReader({
         requestAnimationFrame(() => mapApi.current?.select(pin.dataset.pin!));
         return;
       }
+      const ask = t.closest<HTMLElement>('.secask[data-part]');
+      if (ask) {
+        e.preventDefault();
+        setAskPart({ id: ask.dataset.part!, name: ask.dataset.name || PART });
+        return;
+      }
       const act = t.closest<HTMLElement>('.stepact[data-step]');
       if (act) {
         e.preventDefault();
@@ -635,7 +664,7 @@ export default function GuideReader({
       doc.removeEventListener('click', onClick);
       doc.removeEventListener('keydown', onKey);
     };
-  }, [persist, r.checkEntries, r.checkText, comp.entries, toast, goNext, checkSkipped, stepPins, router, game.id, guide.id, troKeys]);
+  }, [persist, r.checkEntries, r.checkText, comp.entries, toast, goNext, checkSkipped, stepPins, router, game.id, guide.id, troKeys, PART]);
 
   // --- map
   useEffect(() => {
@@ -1495,6 +1524,19 @@ export default function GuideReader({
       ) : null}
       {guideFix ? (
         <GuideFix guideId={guide.id} userId={userId} login={`/login?next=${encodeURIComponent(`/guides/${guide.id}`)}`} forkHref={`/write?fork=${guide.id}`} onClose={() => setGuideFix(false)} />
+      ) : null}
+      {askPart ? (
+        <QuestionsPanel
+          guideId={guide.id}
+          partId={askPart.id}
+          partName={askPart.name}
+          userId={userId}
+          authorId={meta.authorId}
+          isAuthor={meta.isMine}
+          login={`/login?next=${encodeURIComponent(`/guides/${guide.id}#${askPart.id}`)}`}
+          onClose={() => setAskPart(null)}
+          onCount={(n) => setSteps((s) => ({ ...s, comments: { ...s.comments, [askPart.id]: n } }))}
+        />
       ) : null}
       {panel ? (
         <StepPanel

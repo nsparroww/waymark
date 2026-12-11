@@ -22,7 +22,15 @@ function parse(body: string): B[] {
       prev.end = b.end;
     } else merged.push({ ...b });
   }
-  return merged.map((b) => ({ ...toEditable(b), id: ++seq }));
+  return merged.map((b) => {
+    const e = toEditable(b);
+    // a step with links or tags keeps them where the writer put them (they show as written)
+    if (e.kind === 'step' && (e.entries.length || e.pins?.length || e.tags?.length)) {
+      const t = b.raw.trim().replace(/^[-*] \[( |x)\]\s*/i, '');
+      Object.assign(e, { entries: [], pins: [], tags: [], unverified: /^\?\s/.test(t), text: t.replace(/^\?\s+/, '') });
+    }
+    return { ...e, id: ++seq };
+  });
 }
 
 /** Guide text from blocks; empty blocks are left out, paragraphs get a blank line around them. */
@@ -113,7 +121,6 @@ export default function BlockEditor({
   useEffect(() => {
     if (body === last.current) return;
     last.current = body;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- keeps the blocks in step with text edited elsewhere
     setList(parse(body));
   }, [body]);
 
@@ -162,7 +169,7 @@ export default function BlockEditor({
   const partLabel = part.trim() || 'Part';
   const labelOf = (a: Add) => (a.k === 'part' ? partLabel : a.k === 'sub' ? `Sub-${partLabel.toLowerCase()}` : a.label);
 
-  const Menu = ({ at }: { at: number }) => (
+  const menu = (at: number) => (
     <div className="bk-menu" role="menu">
       {order.map((a) => (
         <button key={a.k} type="button" role="menuitem" className="bk-add" onClick={() => insert(at, a)}>
@@ -281,14 +288,14 @@ export default function BlockEditor({
               <button type="button" className="bk-plus" aria-expanded={menuAt === i} aria-label="Add a block here" title="Add a block here" onClick={() => setMenuAt(menuAt === i ? null : i)}>
                 +
               </button>
-              {menuAt === i ? <Menu at={i} /> : null}
+              {menuAt === i ? menu(i) : null}
             </div>
           </div>
         );
       })}
       <div className="bk-end">
         <b>Add</b>
-        <Menu at={list.length - 1} />
+        {menu(list.length - 1)}
       </div>
     </div>
   );

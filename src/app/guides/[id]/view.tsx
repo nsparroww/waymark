@@ -147,7 +147,7 @@ export const guidePage = (v: Viewer) =>
           </div>
         </div>
       ) : null}
-      {mine && g.status === 'published' ? <Published title={g.title} path={guidePath(g)} author={author} steps={g.check_count || 0} sections={g.section_count || 0} /> : null}
+      {mine && g.status === 'published' ? <Published title={g.title} path={guidePath(g)} steps={g.check_count || 0} sections={g.section_count || 0} /> : null}
       <GuideReader
       guide={doc}
       meta={{ type: g.type as GuideType, version: g.version, updated_at: g.updated_at, like_count: g.like_count, author, authorId: (g.author as unknown as { username: string } | null) ? g.author_id : null, isMine: !!user && g.author_id === user.id }}

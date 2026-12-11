@@ -67,7 +67,7 @@ export default function HeaderUser() {
         Games
       </Link>
       {who ? (
-        <Link href={`/u/${who.username}`} className="who" aria-label={`Your page: signed in as ${who.username}`} title={`Signed in as ${who.username}`}>
+        <Link href="/dashboard" className="who" aria-label={`Your guides: signed in as ${who.username}`} title={`Your guides (signed in as ${who.username})`}>
           <span className="whoav" aria-hidden="true">{who.username.slice(0, 1).toUpperCase()}</span>
           <span className="whoname hide-s">{who.username}</span>
         </Link>

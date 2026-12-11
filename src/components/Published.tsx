@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import ShareButton from './ShareButton';
 
-export default function Published({ title, path, author, steps, sections }: { title: string; path: string; author: string; steps: number; sections: number }) {
+export default function Published({ title, path, steps, sections }: { title: string; path: string; steps: number; sections: number }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -48,8 +48,8 @@ export default function Published({ title, path, author, steps, sections }: { ti
         </div>
         <div className="pub-acts">
           <ShareButton className="btn" title={title} path={path} label="Share it" />
-          <Link className="btn" href={`/u/${encodeURIComponent(author)}`} onClick={() => setOpen(false)}>
-            See your profile
+          <Link className="btn" href="/dashboard" onClick={() => setOpen(false)}>
+            Your guides
           </Link>
           <button type="button" className="btn" onClick={() => setOpen(false)}>
             Read it like a player
